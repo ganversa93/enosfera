@@ -6847,6 +6847,16 @@ async function loadEventAttendeesSection(id) {
   }).join('');
 }
 
+// Un evento è "passato" guardando la data fine se c'è, altrimenti la
+// data inizio — molti eventi di un solo giorno hanno solo "Data inizio"
+// compilata ("Data fine" lasciata vuota nel form): guardare solo
+// date_to li faceva restare per sempre tra gli eventi "in programma",
+// anche a mesi di distanza.
+function isEventPast(e, todayStr) {
+  const ref = e.date_to || e.date_from;
+  return !!ref && ref < todayStr;
+}
+
 // Sezione fissa in cima alla schermata Eventi: i preferiti dell'utente
 // ancora in programma (o senza data), ordinati come la vista "in
 // programma" — indipendente dai filtri/dal toggle passati/in programma.
@@ -6856,7 +6866,7 @@ function renderEventsFavSection() {
   if (!section || !list) return;
   const todayStr = new Date().toISOString().split('T')[0];
   const favs = eventsCache
-    .filter(e => favoriteEventIds.has(e.id) && !(e.date_to && e.date_to < todayStr))
+    .filter(e => favoriteEventIds.has(e.id) && !isEventPast(e, todayStr))
     .sort((a, b) => (a.date_from || '9999-99-99').localeCompare(b.date_from || '9999-99-99'));
   section.style.display = favs.length ? '' : 'none';
   if (favs.length) list.innerHTML = favs.map(eventCardHtml).join('');
@@ -6957,7 +6967,7 @@ function renderEventsList() {
   if (toggleBtn) toggleBtn.textContent = showPastEvents ? 'Eventi in programma' : 'Eventi passati';
 
   const filtered = eventsCache.filter(e => {
-    const isPast = !!e.date_to && e.date_to < todayStr;
+    const isPast = isEventPast(e, todayStr);
     if (showPastEvents ? !isPast : isPast) return false;
     // I preferiti in programma sono già mostrati sopra in "I tuoi prossimi
     // eventi": qui restano solo gli altri, così il titolo "Altri eventi"
@@ -6976,8 +6986,8 @@ function renderEventsList() {
   // recente. Stesso criterio "valori mancanti sempre in fondo" già usato
   // per gli altri ordinamenti dell'app (annata, prezzo, punteggio).
   filtered.sort((a, b) => {
-    const av = showPastEvents ? (a.date_to || '') : (a.date_from || '9999-99-99');
-    const bv = showPastEvents ? (b.date_to || '') : (b.date_from || '9999-99-99');
+    const av = showPastEvents ? (a.date_to || a.date_from || '') : (a.date_from || '9999-99-99');
+    const bv = showPastEvents ? (b.date_to || b.date_from || '') : (b.date_from || '9999-99-99');
     return showPastEvents ? bv.localeCompare(av) : av.localeCompare(bv);
   });
 
