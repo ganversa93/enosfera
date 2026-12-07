@@ -13,6 +13,7 @@ export const GEO_REGIONS = {
   Francia: ['Alsazia','Beaujolais','Bordeaux','Borgogna','Champagne','Corsica','Jura','Languedoc-Roussillon','Valle della Loira','Provenza','Valle del Rodano','Savoia','Sud-Ovest'],
   Germania: ['Ahr','Baden','Franconia','Hessische Bergstraße','Mittelrhein','Mosella','Nahe','Palatinato','Rheingau','Rheinhessen','Saale-Unstrut','Sassonia','Württemberg'],
   Spagna: ['Rioja','Ribera del Duero','Priorat','Penedès','Rías Baixas','Jerez','Navarra','Rueda','Toro','Bierzo','La Mancha','Jumilla','Somontano','Catalogna','Galizia','Andalusia','Castiglia e León','Aragona','Paesi Baschi','Canarie'],
+  Portogallo: ['Douro','Vinho Verde','Dão','Bairrada','Alentejo','Tejo','Lisbona','Setúbal','Beira Interior','Trás-os-Montes','Algarve','Madeira','Azzorre'],
   'Stati Uniti': ['Napa Valley','Sonoma County','Central Coast','Paso Robles','Santa Barbara County','Willamette Valley (Oregon)','Columbia Valley (Washington)','Finger Lakes (New York)'],
   Cile: ['Valle de Elqui','Valle de Limarí','Valle de Aconcagua','Valle de Casablanca','Valle de San Antonio','Valle del Maipo','Valle de Cachapoal','Valle de Colchagua','Valle de Curicó','Valle del Maule','Valle del Itata','Valle del Bío Bío'],
   Argentina: ['Mendoza','Salta','San Juan','La Rioja','Catamarca','Río Negro','Neuquén'],

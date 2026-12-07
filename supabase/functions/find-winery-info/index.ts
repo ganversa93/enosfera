@@ -67,7 +67,7 @@ function json(body: unknown, status = 200) {
   });
 }
 
-const COUNTRY_OPTIONS = ['Italia', 'Francia', 'Germania', 'Spagna', 'Stati Uniti', 'Cile', 'Argentina', 'Nuova Zelanda', 'Sud Africa', 'Australia', 'Altro'];
+const COUNTRY_OPTIONS = ['Italia', 'Francia', 'Germania', 'Spagna', 'Portogallo', 'Stati Uniti', 'Cile', 'Argentina', 'Nuova Zelanda', 'Sud Africa', 'Australia', 'Altro'];
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {

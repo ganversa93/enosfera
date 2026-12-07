@@ -2408,7 +2408,7 @@
           <label>Paese</label>
           <select id="f-country" onchange="updateRegionOptions()">
             <option value="">Seleziona…</option>
-            <option>Italia</option><option>Francia</option><option>Germania</option><option>Spagna</option><option>Stati Uniti</option><option>Cile</option><option>Argentina</option><option>Nuova Zelanda</option><option>Sud Africa</option><option>Australia</option><option>Altro</option>
+            <option>Italia</option><option>Francia</option><option>Germania</option><option>Spagna</option><option>Portogallo</option><option>Stati Uniti</option><option>Cile</option><option>Argentina</option><option>Nuova Zelanda</option><option>Sud Africa</option><option>Australia</option><option>Altro</option>
           </select>
         </div>
         <div class="fg" style="position:relative">
@@ -5801,7 +5801,7 @@ function renderWineryBody(w, wines, catalog, manage) {
           <label>Paese</label>
           <select id="wy-country">
             <option value="">Seleziona…</option>
-            <option>Italia</option><option>Francia</option><option>Germania</option><option>Spagna</option><option>Stati Uniti</option><option>Cile</option><option>Argentina</option><option>Nuova Zelanda</option><option>Sud Africa</option><option>Australia</option><option>Altro</option>
+            <option>Italia</option><option>Francia</option><option>Germania</option><option>Spagna</option><option>Portogallo</option><option>Stati Uniti</option><option>Cile</option><option>Argentina</option><option>Nuova Zelanda</option><option>Sud Africa</option><option>Australia</option><option>Altro</option>
           </select>
         </div>
         <div class="fg" style="position:relative"><label>Regione</label><input type="text" id="wy-region" value="${w.region || ''}" placeholder="es. Veneto" autocomplete="off"></div>
@@ -8500,6 +8500,27 @@ async function saveWine() {
     intensitaGusto: g('ad-intensita-gusto'), struttura: g('ad-struttura'), equilibrio: g('ad-equilibrio'), persistenza: g('ad-persistenza'),
     qualitaGusto: g('ad-qualita-gusto'), statoEvolutivo: g('ad-stato-evolutivo'), armonia: g('ad-armonia'), qualitaComplessiva: g('ad-qualita-complessiva')
   });
+  // Vincola la regione a quelle standard (vedi GEO_REGIONS in
+  // data-geo.js, già usato come suggerimento autocomplete su questo
+  // stesso campo): il suggerimento da solo non impediva di salvare un
+  // refuso digitato a mano, e una regione sbagliata falsa gli highlights
+  // che si basano su di essa. Solo per i paesi dove GEO_REGIONS ha un
+  // elenco principale curato e affidabile (Italia + le 4 principali
+  // altre zone vinicole europee) — per gli altri la lista è più corta/
+  // indicativa, meglio restare permissivi lì. Campo vuoto resta sempre
+  // ammesso (non obbligatorio).
+  const REGION_VALIDATED_COUNTRIES = ['Italia', 'Francia', 'Germania', 'Spagna', 'Portogallo'];
+  const wineCountry = g('f-country') || 'Italia';
+  const wineRegionRaw = g('f-region').trim();
+  if (REGION_VALIDATED_COUNTRIES.includes(wineCountry) && wineRegionRaw) {
+    const exactMatch = (GEO_REGIONS[wineCountry] || []).find(r => r.toLowerCase() === wineRegionRaw.toLowerCase());
+    if (!exactMatch) {
+      toastErr(`"${wineRegionRaw}" non è una regione valida per ${wineCountry} — scegli un suggerimento dall'elenco o lascia il campo vuoto.`);
+      return;
+    }
+    document.getElementById('f-region').value = exactMatch;
+  }
+
   const editId = document.getElementById('f-edit-id')?.value || null;
   const wine = {
     id: editId || null,

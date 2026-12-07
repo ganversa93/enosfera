@@ -98,7 +98,7 @@ function htmlToCleanText(html: string): string {
   return text.slice(0, MAX_TEXT_CHARS);
 }
 
-const COUNTRY_OPTIONS = ['Italia', 'Francia', 'Germania', 'Spagna', 'Stati Uniti', 'Cile', 'Argentina', 'Nuova Zelanda', 'Sud Africa', 'Australia', 'Altro'];
+const COUNTRY_OPTIONS = ['Italia', 'Francia', 'Germania', 'Spagna', 'Portogallo', 'Stati Uniti', 'Cile', 'Argentina', 'Nuova Zelanda', 'Sud Africa', 'Australia', 'Altro'];
 
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
