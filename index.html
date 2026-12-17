@@ -4329,7 +4329,7 @@
   <div class="public-prompt-card" style="max-width:380px;text-align:left">
     <div class="stitle" style="font-size:13px;margin-bottom:2px"><i class="ti ti-bottle"></i>Posiziona la tua bottiglia</div>
     <div id="unpositioned-wine-slot-label" style="font-size:12.5px;color:var(--muted);margin-bottom:10px"></div>
-    <input type="text" id="unpositioned-wine-search" placeholder="Cerca per nome…" autocomplete="off" oninput="renderUnpositionedWineList()" style="margin-bottom:10px">
+    <input type="text" id="unpositioned-wine-search" class="network-search" placeholder="Cerca per nome…" autocomplete="off" oninput="renderUnpositionedWineList()" style="margin-bottom:10px">
     <div id="unpositioned-wine-list" style="display:flex;flex-direction:column;gap:6px;max-height:300px;overflow-y:auto"></div>
     <a href="#" onclick="closeUnpositionedWinePicker();return false;" style="font-size:11px;color:var(--muted);text-decoration:underline;margin-top:10px;display:block">Annulla</a>
   </div>
@@ -9973,8 +9973,14 @@ let unpositionedWineTarget = null; // { l1, l2, l3, slot } dello slot libero toc
 // essere scelti come sorgente con un tocco: qui si parte invece dallo
 // slot libero di destinazione e si cerca la bottiglia da piazzarci,
 // senza dover aprire la sua scheda.
+//
+// Include anche i vini _pending (salvati offline, non ancora
+// sincronizzati): escluderli del tutto dall'elenco li faceva sparire
+// dalla ricerca senza nessuna spiegazione, sembrando un bug — restano
+// visibili ma non selezionabili, con la stessa nota già usata altrove
+// nella Mappa cantina per lo stesso caso.
 function getUnpositionedWines() {
-  return myWines().filter(w => !(w.cellarPositions && w.cellarPositions.length) && !w._pending);
+  return myWines().filter(w => !(w.cellarPositions && w.cellarPositions.length));
 }
 
 function openUnpositionedWinePicker(l1, l2, l3, slot) {
@@ -9996,7 +10002,10 @@ function renderUnpositionedWineList() {
   const list = getUnpositionedWines().filter(w => !q || `${w.name} ${w.producer || ''}`.toLowerCase().includes(q));
   const el = document.getElementById('unpositioned-wine-list');
   el.innerHTML = list.length
-    ? list.map(w => `<button class="btn sm" style="text-align:left;justify-content:flex-start" onclick="placeUnpositionedWine('${w.id}')">${escapeAttr(w.name)}${w.producer ? ` <span style="color:var(--muted);font-weight:400">— ${escapeAttr(w.producer)}</span>` : ''}</button>`).join('')
+    ? list.map(w => w._pending
+        ? `<button class="btn sm" disabled style="text-align:left;justify-content:flex-start;opacity:.55;cursor:not-allowed" title="Non ancora sincronizzato: sincronizzalo prima di posizionarlo">${escapeAttr(w.name)}${w.producer ? ` <span style="color:var(--muted);font-weight:400">— ${escapeAttr(w.producer)}</span>` : ''} <span style="font-size:11px">(non sincronizzato)</span></button>`
+        : `<button class="btn sm" style="text-align:left;justify-content:flex-start" onclick="placeUnpositionedWine('${w.id}')">${escapeAttr(w.name)}${w.producer ? ` <span style="color:var(--muted);font-weight:400">— ${escapeAttr(w.producer)}</span>` : ''}</button>`
+      ).join('')
     : '<div style="text-align:center;padding:1rem;color:var(--muted);font-size:12px">Nessuna bottiglia senza posizione trovata.</div>';
 }
 
