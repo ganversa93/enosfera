@@ -4320,6 +4320,21 @@
   </div>
 </div>
 
+<!-- PIAZZA BOTTIGLIA SENZA POSIZIONE — tocca uno slot libero in Mappa
+     cantina senza nessuna bottiglia già in spostamento: elenco dei vini
+     ancora senza nessuna posizione assegnata, con filtro testuale, per
+     assegnarli direttamente a quello slot senza passare dalla scheda
+     del vino. -->
+<div class="public-prompt-overlay" id="unpositioned-wine-picker-overlay">
+  <div class="public-prompt-card" style="max-width:380px;text-align:left">
+    <div class="stitle" style="font-size:13px;margin-bottom:2px"><i class="ti ti-bottle"></i>Scegli la bottiglia da piazzare qui</div>
+    <div id="unpositioned-wine-slot-label" style="font-size:12.5px;color:var(--muted);margin-bottom:10px"></div>
+    <input type="text" id="unpositioned-wine-search" placeholder="Cerca per nome…" autocomplete="off" oninput="renderUnpositionedWineList()" style="margin-bottom:10px">
+    <div id="unpositioned-wine-list" style="display:flex;flex-direction:column;gap:6px;max-height:300px;overflow-y:auto"></div>
+    <a href="#" onclick="closeUnpositionedWinePicker();return false;" style="font-size:11px;color:var(--muted);text-decoration:underline;margin-top:10px;display:block">Annulla</a>
+  </div>
+</div>
+
 <!-- WIZARD STRUTTURA CANTINA — costruzione guidata dell'albero posizioni,
      una domanda alla volta, invece del solo editor libero. Scrive su
      wizPosTree (separato da posTree) fino alla revisione finale, dove si
@@ -9951,12 +9966,57 @@ function cancelCellarMapMove() {
   renderCellarMap();
 }
 
+let unpositionedWineTarget = null; // { l1, l2, l3, slot } dello slot libero toccato
+
+// Vini senza NESSUNA posizione assegnata (puro "stock") — quelli che la
+// Mappa cantina non mostra da nessuna parte, quindi non potrebbero mai
+// essere scelti come sorgente con un tocco: qui si parte invece dallo
+// slot libero di destinazione e si cerca la bottiglia da piazzarci,
+// senza dover aprire la sua scheda.
+function getUnpositionedWines() {
+  return myWines().filter(w => !(w.cellarPositions && w.cellarPositions.length) && !w._pending);
+}
+
+function openUnpositionedWinePicker(l1, l2, l3, slot) {
+  unpositionedWineTarget = { l1, l2, l3, slot };
+  document.getElementById('unpositioned-wine-slot-label').textContent = [l1, l2, l3].filter(Boolean).join(' · ') + ` · slot ${slot}`;
+  const search = document.getElementById('unpositioned-wine-search');
+  if (search) search.value = '';
+  renderUnpositionedWineList();
+  document.getElementById('unpositioned-wine-picker-overlay').classList.add('open');
+}
+
+function closeUnpositionedWinePicker() {
+  unpositionedWineTarget = null;
+  document.getElementById('unpositioned-wine-picker-overlay').classList.remove('open');
+}
+
+function renderUnpositionedWineList() {
+  const q = (document.getElementById('unpositioned-wine-search')?.value || '').trim().toLowerCase();
+  const list = getUnpositionedWines().filter(w => !q || `${w.name} ${w.producer || ''}`.toLowerCase().includes(q));
+  const el = document.getElementById('unpositioned-wine-list');
+  el.innerHTML = list.length
+    ? list.map(w => `<button class="btn sm" style="text-align:left;justify-content:flex-start" onclick="placeUnpositionedWine('${w.id}')">${escapeAttr(w.name)}${w.producer ? ` <span style="color:var(--muted);font-weight:400">— ${escapeAttr(w.producer)}</span>` : ''}</button>`).join('')
+    : '<div style="text-align:center;padding:1rem;color:var(--muted);font-size:12px">Nessuna bottiglia senza posizione trovata.</div>';
+}
+
+async function placeUnpositionedWine(wineId) {
+  const w = myWines().find(x => x.id === wineId);
+  if (!w || !unpositionedWineTarget) return;
+  const target = unpositionedWineTarget;
+  const updated = [...(w.cellarPositions || []), target];
+  const ok = await dbUpdatePositions(w.id, updated);
+  if (ok) { w.cellarPositions = updated; toast(`✓ "${w.name}" piazzato`); }
+  closeUnpositionedWinePicker();
+  renderCellarMap();
+}
+
 async function onCellarMapSlotClick(l1, l2, l3, slot) {
   const occ = getSlotOccupancy(l1, l2, l3);
   const wine = occ.get(slot);
 
   if (!cellarMapSource) {
-    if (!wine) { toast('Questo slot è libero — tocca prima una bottiglia posizionata'); return; }
+    if (!wine) { openUnpositionedWinePicker(l1, l2, l3, slot); return; }
     if (wine._pending) { toastErr('Questo vino non è ancora sincronizzato: sincronizzalo prima di spostarlo'); return; }
     cellarMapSource = { l1, l2, l3, slot, wineId: wine.id };
     renderCellarMap();
@@ -12472,7 +12532,8 @@ Object.assign(window, {
   toggleSlotPick, confirmSlotPick, closeCellarSlotPicker, goBackFromSlotGrid,
   startStructureWizard, wizSubmitName, wizAnswerHasChildren, wizSubmitLayout, wizAnswerMoreSiblings, finishStructureWizard, closeStructureWizard,
   wizGoBack, wizConfirmClose,
-  showCellarMapScreen, setCellarMapL1, toggleCellarMapSection, onCellarMapSlotClick, cancelCellarMapMove, confirmFreeSlot, closeFreeSlotPicker,
+  showCellarMapScreen, setCellarMapL1, toggleCellarMapSection, onCellarMapSlotClick, cancelCellarMapMove,
+  closeUnpositionedWinePicker, renderUnpositionedWineList, placeUnpositionedWine, confirmFreeSlot, closeFreeSlotPicker,
   downloadImportTemplate, handleImportFile,
   removeDetailPosition,
   showWineryDetail, toggleWineryPreview, saveWineryDetails, uploadWineryLogo, goBackFromWinery, showAdminWineriesScreen, deleteWinery, searchAllWineries,
