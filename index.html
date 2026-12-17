@@ -701,6 +701,13 @@
     .cellar-map-slot.filled-slot { border-color: var(--border); background: #fff; color: #1a1a1a; }
     .cellar-map-slot.source-selected { border-color: var(--wine); background: var(--wine); color: #fff; box-shadow: 0 0 0 3px var(--wine-pale); }
     .cellar-map-empty-hint { font-size: 12.5px; color: var(--muted); text-align: center; padding: 2rem 1rem; }
+    .cellar-map-source-banner {
+      display: flex; align-items: center; justify-content: space-between; gap: 10px;
+      background: var(--wine-pale); color: var(--wine); border-radius: 10px;
+      padding: 10px 14px; margin-bottom: 14px; font-size: 13px;
+    }
+    .cellar-map-source-banner b { font-weight: 600; }
+    .cellar-map-source-banner a { color: var(--wine); text-decoration: underline; font-size: 12px; white-space: nowrap; }
     .pos-node-children { margin-left: 16px; padding-left: 10px; border-left: 1px dashed var(--border); margin-top: 6px; }
     .pos-add-row { display: flex; gap: 6px; margin: 4px 0 10px; }
     .pos-add-row input {
@@ -9878,6 +9885,23 @@ function renderCellarMap() {
     <div class="filter-chip-row" style="margin-bottom:16px">
       ${l1List.map(l1 => `<div class="chip${l1 === cellarMapL1 ? ' active' : ''}" onclick="setCellarMapL1('${escapeAttr(l1)}')">${escapeAttr(l1)}</div>`).join('')}
     </div>` : '';
+  // Promemoria sempre visibile quando una bottiglia è selezionata come
+  // sorgente: cambiando "posizione principale" (L1) per raggiungere la
+  // struttura di destinazione, lo slot sorgente esce dalla vista (sta in
+  // un'altra struttura) e senza questo banner sembrava che la selezione
+  // fosse andata persa — causa più probabile delle difficoltà nello
+  // spostare bottiglie tra strutture diverse.
+  let sourceBannerHtml = '';
+  if (cellarMapSource) {
+    const srcWine = myWines().find(w => w.id === cellarMapSource.wineId);
+    if (srcWine) {
+      sourceBannerHtml = `
+        <div class="cellar-map-source-banner">
+          <span>In spostamento: <b>${escapeAttr(srcWine.name)}</b> — tocca lo slot libero di destinazione (anche in un'altra struttura, cambia posizione principale qui sopra)</span>
+          <a href="#" onclick="cancelCellarMapMove();return false;">Annulla</a>
+        </div>`;
+    }
+  }
   const sectionsHtml = nodes.map(node => {
     const occ = getSlotOccupancy(node.l1, node.l2, node.l3);
     const pathLabel = [node.l1, node.l2, node.l3].filter(Boolean).join(' · ');
@@ -9919,7 +9943,12 @@ function renderCellarMap() {
         ${isExpanded ? `<div class="slot-grid" style="grid-template-columns:auto repeat(${gridCols},1fr);max-height:none;overflow:visible">${slotsHtml}</div>` : ''}
       </div>`;
   }).join('');
-  body.innerHTML = l1SelectorHtml + sectionsHtml;
+  body.innerHTML = sourceBannerHtml + l1SelectorHtml + sectionsHtml;
+}
+
+function cancelCellarMapMove() {
+  cellarMapSource = null;
+  renderCellarMap();
 }
 
 async function onCellarMapSlotClick(l1, l2, l3, slot) {
@@ -12443,7 +12472,7 @@ Object.assign(window, {
   toggleSlotPick, confirmSlotPick, closeCellarSlotPicker, goBackFromSlotGrid,
   startStructureWizard, wizSubmitName, wizAnswerHasChildren, wizSubmitLayout, wizAnswerMoreSiblings, finishStructureWizard, closeStructureWizard,
   wizGoBack, wizConfirmClose,
-  showCellarMapScreen, setCellarMapL1, toggleCellarMapSection, onCellarMapSlotClick, confirmFreeSlot, closeFreeSlotPicker,
+  showCellarMapScreen, setCellarMapL1, toggleCellarMapSection, onCellarMapSlotClick, cancelCellarMapMove, confirmFreeSlot, closeFreeSlotPicker,
   downloadImportTemplate, handleImportFile,
   removeDetailPosition,
   showWineryDetail, toggleWineryPreview, saveWineryDetails, uploadWineryLogo, goBackFromWinery, showAdminWineriesScreen, deleteWinery, searchAllWineries,
