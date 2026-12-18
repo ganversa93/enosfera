@@ -9979,8 +9979,13 @@ let unpositionedWineTarget = null; // { l1, l2, l3, slot } dello slot libero toc
 // dalla ricerca senza nessuna spiegazione, sembrando un bug — restano
 // visibili ma non selezionabili, con la stessa nota già usata altrove
 // nella Mappa cantina per lo stesso caso.
+// "Ha ancora bisogno di uno slot" = numero di posizioni assegnate minore
+// della quantità posseduta — non "zero posizioni in assoluto": con più
+// bottiglie dello stesso vino (qty > 1) è normale posizionarle una alla
+// volta, e una già in uno slot non deve far sparire dalla ricerca le
+// altre ancora senza posto.
 function getUnpositionedWines() {
-  return myWines().filter(w => !(w.cellarPositions && w.cellarPositions.length));
+  return myWines().filter(w => (w.cellarPositions?.length || 0) < (w.qty ?? 1));
 }
 
 function openUnpositionedWinePicker(l1, l2, l3, slot) {
