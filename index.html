@@ -4396,6 +4396,11 @@ let networkSortDir   = 'desc';
 let currentDetailId  = null;
 let frontImg = '', backImg = '';
 let activeDeg = 'ais';
+// Tab di degustazione "toccati" di proposito dall'utente in questa sessione
+// di compilazione (click manuale sul tab, non l'apertura automatica di
+// default) — governa quali schede, oltre a quella primaria, vengono
+// salvate in saveWine(). Azzerato a ogni apertura di showAdd()/editWine().
+let visitedDegTabs = new Set();
 // Diventa true appena l'utente muove di persona lo slider "Punteggio
 // personale" della scheda Libera: finché resta false, passare alla scheda
 // Libera lo pre-compila con il punteggio calcolato da AIS/FISAR invece di
@@ -7726,6 +7731,7 @@ function renderGrid() {
 /* ── ADD FORM ── */
 function showAdd() {
   exitWizardMode(); // in caso si arrivi qui da una degustazione guidata non conclusa
+  visitedDegTabs = new Set();
   document.getElementById('f-edit-id').value = '';
   document.getElementById('form-title').textContent = 'Aggiungi vino';
   document.getElementById('form-save-label').textContent = 'Salva in cantina';
@@ -7790,22 +7796,36 @@ function showAdd() {
   calcAIS(); calcFISAR(); calcONAV();
   showScreen('screen-add');
 }
-/* Returns which deg tabs to show based on user association */
+// Tab di degustazione associata a una singola associazione (es. una riga di
+// currentUser.associations, o assoc/fisarMethod primari) — null se "Nessuna".
+function degTabForAssoc(assoc, fisarMethod) {
+  const a = (assoc || '').toUpperCase();
+  if (a === 'AIS')   return 'ais';
+  if (a === 'FISAR') return fisarMethod === 'descrittiva' ? 'fisar_desc' : 'fisar';
+  if (a === 'ONAV')  return 'onav';  // scheda ufficiale ONAV, centesimale
+  if (a === 'FIS')   return 'fis';   // scheda ufficiale FIS, descrittiva
+  return null;
+}
+// Tab dell'associazione primaria (scheda il cui punteggio/schema diventa
+// quello "ufficiale" del vino — badge, export, highlights) — invariato
+// rispetto a prima dell'introduzione delle associazioni multiple.
+function primaryDegTab() {
+  return degTabForAssoc(currentUser?.assoc, currentUser?.fisarMethod) || 'free';
+}
+/* Tab da mostrare: quella primaria per prima (se presente), poi una per
+   ciascun'altra associazione di cui l'utente fa parte (fase 2: più schede
+   per vino, una per associazione), infine sempre "Libero". */
 function availableDegTabs() {
-  const assoc = (currentUser?.assoc || '').toUpperCase();
-  const assocTab = assoc === 'AIS'   ? 'ais'
-                 : assoc === 'FISAR' ? (currentUser?.fisarMethod === 'descrittiva' ? 'fisar_desc' : 'fisar')
-                 : assoc === 'ONAV'  ? 'onav'  // scheda ufficiale ONAV, centesimale
-                 : assoc === 'FIS'   ? 'fis'   // scheda ufficiale FIS, descrittiva
-                 : null;
-  // Always show the association tab (if any) + free; never show the other association tab
-  if (assocTab === 'ais')        return ['ais',        'free'];
-  if (assocTab === 'fisar')      return ['fisar',       'free'];
-  if (assocTab === 'fisar_desc') return ['fisar_desc',  'free'];
-  if (assocTab === 'onav')       return ['onav',        'free'];
-  if (assocTab === 'fis')        return ['fis',         'free'];
-  // Nessuna associazione: solo degustazione libera (AIS/FISAR riservate ai rispettivi iscritti)
-  return ['free'];
+  const primary = primaryDegTab();
+  const seen = new Set();
+  const tabs = [];
+  if (primary !== 'free') { tabs.push(primary); seen.add(primary); }
+  (currentUser?.associations || []).forEach(a => {
+    const t = degTabForAssoc(a.assoc, a.fisarMethod);
+    if (t && !seen.has(t)) { tabs.push(t); seen.add(t); }
+  });
+  tabs.push('free');
+  return tabs;
 }
 
 function renderDegTabs() {
@@ -7821,16 +7841,17 @@ function renderDegTabs() {
   };
   const container = document.getElementById('deg-tabs-container');
   container.innerHTML = tabs.map(t => `
-    <div class="deg-tab" id="dtab-${t}" onclick="switchDeg('${t}')">
+    <div class="deg-tab" id="dtab-${t}" onclick="switchDeg('${t}', true)">
       <i class="ti ${labels[t].icon}"></i>${labels[t].label}
     </div>`).join('');
-  // Default: first available tab (= association tab if present)
+  // Default: first available tab (= associazione primaria, se presente)
   activeDeg = tabs[0];
   switchDeg(activeDeg);
 }
 
-function switchDeg(t) {
+function switchDeg(t, userInitiated) {
   activeDeg = t;
+  if (userInitiated) visitedDegTabs.add(t);
   const map = { ais: 'ais-act', fisar: 'fisar-act', fisar_desc: 'fisar-act', onav: 'onav-act', fis: 'fis-act', free: 'free-act' };
   // Update tab buttons (only those rendered)
   availableDegTabs().forEach(tab => {
@@ -8463,7 +8484,19 @@ async function saveWine() {
   const aisScore   = recalcAIS();
   const fisarScore = recalcFISAR();
   const onavScore  = recalcONAV();
-  const finalScore = activeDeg === 'ais' ? aisScore : activeDeg === 'fisar' ? fisarScore : activeDeg === 'onav' ? onavScore : activeDeg === 'fisar_desc' ? +document.getElementById('fd-score')?.value || 0 : activeDeg === 'fis' ? +document.getElementById('fis-score')?.value || 0 : +document.getElementById('f-score')?.value || 88;
+  // La scheda "ufficiale" del vino (quella che alimenta badge/export/
+  // highlights) resta sempre quella dell'associazione primaria, non
+  // semplicemente l'ultimo tab rimasto aperto quando si salva — altrimenti,
+  // ora che si possono compilare più schede per lo stesso vino, aprire per
+  // ultimo un tab secondario la scalzerebbe senza che l'utente lo voglia.
+  // L'unica eccezione resta quella di sempre: lasciare aperto il tab
+  // "Libero" al salvataggio registra deliberatamente la degustazione come
+  // libera anche per chi ha un'associazione primaria.
+  const primaryTab = primaryDegTab();
+  visitedDegTabs.add(activeDeg);
+  visitedDegTabs.add(primaryTab);
+  const finalDegSchema = (activeDeg === 'free' || primaryTab === 'free') ? 'free' : primaryTab;
+  const finalScore = finalDegSchema === 'ais' ? aisScore : finalDegSchema === 'fisar' ? fisarScore : finalDegSchema === 'onav' ? onavScore : finalDegSchema === 'fisar_desc' ? +document.getElementById('fd-score')?.value || 0 : finalDegSchema === 'fis' ? +document.getElementById('fis-score')?.value || 0 : +document.getElementById('f-score')?.value || 88;
   const getAP = () => { const r = [...document.querySelectorAll('.ais-r')]; return { limp:+r[0]?.value, col:+r[1]?.value, cons:+r[2]?.value, oint:+r[3]?.value, ocomp:+r[4]?.value, oqual:+r[5]?.value, gstr:+r[6]?.value, geq:+r[7]?.value, gigo:+r[8]?.value, gpai:+r[9]?.value, gqual:+r[10]?.value, stato: document.getElementById('ap-stato')?.value, arm:+r[11]?.value }; };
   const getFPDesc = () => ({
     limpidezza: g('fd-limpidezza'), trasparenza: g('fd-trasparenza'), tonalita: g('fd-tonalita'), intensitaColore: g('fd-intensita-colore'),
@@ -8533,6 +8566,12 @@ async function saveWine() {
   }
 
   const editId = document.getElementById('f-edit-id')?.value || null;
+  // In modifica, una scheda il cui tab non è stato toccato in questa
+  // sessione (visitedDegTabs) mantiene i dati già salvati invece di essere
+  // azzerata — è così che più schede (associazione primaria + secondarie)
+  // convivono sullo stesso vino nel tempo, compilate in sessioni diverse.
+  const existingWine = editId ? myWines().find(x => x.id === editId) : null;
+  const touched = t => visitedDegTabs.has(t);
   const wine = {
     id: editId || null,
     name, producer: g('f-producer'),
@@ -8544,21 +8583,21 @@ async function saveWine() {
     tastingDate: g('f-tastingdate'), tastingPlace: g('f-tastingplace'),
     pairing: computePairingValue(),
     visibility: document.getElementById('f-visibility')?.checked ?? true,
-    degSchema: activeDeg,
-    aisParams:   activeDeg === 'ais'   ? getAP() : null,
-    aisScore:    activeDeg === 'ais'   ? aisScore : null,
-    aisDescParams: activeDeg === 'ais' ? getADParams() : null,
-    olfNote:  activeDeg === 'ais'   ? g('ap-olfnote') : '',
-    gustNote: activeDeg === 'ais'   ? g('ap-gustnote') : '',
-    fisarParams: activeDeg === 'fisar' ? getFP() : null,
-    fisarDescParams: activeDeg === 'fisar_desc' ? getFPDesc() : null,
-    fisarScore:  activeDeg === 'fisar' ? fisarScore : null,
-    fpNote:   activeDeg === 'fisar' ? g('fp-note') : '',
-    onavParams: activeDeg === 'onav' ? getONAVParams() : null,
-    onavScore:  activeDeg === 'onav' ? onavScore : null,
-    onvNote:  activeDeg === 'onav' ? g('onv-note') : '',
-    fisDescParams: activeDeg === 'fis' ? getFISDescParams() : null,
-    score: finalScore, notes: activeDeg === 'free' ? g('f-notes') : '', tags: g('f-tags'),
+    degSchema: finalDegSchema,
+    aisParams:   touched('ais') ? getAP() : (existingWine?.aisParams ?? null),
+    aisScore:    touched('ais') ? aisScore : (existingWine?.aisScore ?? null),
+    aisDescParams: touched('ais') ? getADParams() : (existingWine?.aisDescParams ?? null),
+    olfNote:  touched('ais')   ? g('ap-olfnote') : (existingWine?.olfNote ?? ''),
+    gustNote: touched('ais')   ? g('ap-gustnote') : (existingWine?.gustNote ?? ''),
+    fisarParams: touched('fisar') ? getFP() : (existingWine?.fisarParams ?? null),
+    fisarDescParams: touched('fisar_desc') ? getFPDesc() : (existingWine?.fisarDescParams ?? null),
+    fisarScore:  touched('fisar') ? fisarScore : (existingWine?.fisarScore ?? null),
+    fpNote:   touched('fisar') ? g('fp-note') : (existingWine?.fpNote ?? ''),
+    onavParams: touched('onav') ? getONAVParams() : (existingWine?.onavParams ?? null),
+    onavScore:  touched('onav') ? onavScore : (existingWine?.onavScore ?? null),
+    onvNote:  touched('onav') ? g('onv-note') : (existingWine?.onvNote ?? ''),
+    fisDescParams: touched('fis') ? getFISDescParams() : (existingWine?.fisDescParams ?? null),
+    score: finalScore, notes: finalDegSchema === 'free' ? g('f-notes') : '', tags: g('f-tags'),
     frontImg, backImg,
     cellarPositions: selectedWinePositions.slice()
   };
@@ -8672,6 +8711,139 @@ async function commitSaveWine(wine, editId) {
   showScreen('screen-list');
 }
 
+// Etichetta "Primaria" sull'intestazione di una scheda, solo quando è
+// quella che alimenta badge/export/highlights del vino (w.degSchema).
+function degPrimaryBadge(w, key) {
+  return w.degSchema === key ? `<span style="font-size:9px;font-weight:600;color:var(--wine);background:var(--wine-pale);padding:2px 6px;border-radius:5px;margin-left:6px;vertical-align:1px">Primaria</span>` : '';
+}
+function renderAisDegCard(w) {
+  const p = w.aisParams;
+  const bars = [['Limpidezza',p.limp,5],['Colore',p.col||p.colore,5],['Consistenza',p.cons,5],['Intensità olfattiva',p.oint,5],['Complessità',p.ocomp,5],['Qualità olfattiva',p.oqual,5],['Struttura',p.gstr,5],['Equilibrio',p.geq,5],['Intensità gusto-olfattiva',p.gigo,5],['Persistenza PAI',p.gpai,5],['Qualità gustativa',p.gqual,5],['Armonia',p.arm||p.armonia,10]];
+  let html = `<div class="deg-result-card ais" style="margin-top:10px">
+    <div class="deg-result-header">
+      <span class="deg-result-label ais"><i class="ti ti-award"></i>Scheda AIS${degPrimaryBadge(w,'ais')}</span>
+      <span class="deg-score-big ais">${w.aisScore || '—'}<span style="font-size:13px;color:var(--muted)">/100</span></span>
+    </div>
+    ${bars.map(([l,v,m])=>`<div class="deg-bar-wrap"><div class="deg-bar-label"><span>${l}</span><span>${v||0}/${m}</span></div><div class="deg-bar"><div class="deg-bar-fill ais" style="width:${Math.round(((v||0)/m)*100)}%"></div></div></div>`).join('')}
+    ${p.stato ? `<div style="margin-top:8px;font-size:12px;color:var(--ais)">Stato evolutivo: <strong>${p.stato}</strong></div>` : ''}
+    ${w.olfNote ? `<div class="deg-note">Olfattivo: ${w.olfNote}</div>` : ''}
+    ${w.gustNote ? `<div class="deg-note">Gustativo: ${w.gustNote}</div>` : ''}
+  </div>`;
+  // L'AIS compila sia la scheda a punti sia quella analitico-descrittiva:
+  // se presente, la mostriamo come card separata subito sotto.
+  if (w.aisDescParams) {
+    const dp = w.aisDescParams;
+    const rows = [
+      ['Limpidezza', dp.limpidezza], ['Colore', dp.colore], ['Consistenza', dp.consistenza],
+      ['Numero catenelle', dp.catenelle], ['Velocità ascesa', dp.velocita], ['Grana bollicine', dp.grana], ['Persistenza bollicine', dp.persistenzaBollicine],
+      ['Intensità olfattiva', dp.intensitaOlf], ['Complessità', dp.complessita], ['Qualità olfattiva', dp.qualitaOlf],
+      ['Dolcezza', dp.dolcezza], ['Acidità', dp.acidita], ['Alcolicità', dp.alcolicita], ['Tannicità', dp.tannicita],
+      ['Rotondità', dp.rotondita], ['Sapidità', dp.sapidita], ['Effervescenza', dp.effervescenzaGusto],
+      ['Intensità gusto-olfattiva', dp.intensitaGusto], ['Struttura', dp.struttura], ['Equilibrio', dp.equilibrio], ['Persistenza', dp.persistenza],
+      ['Qualità gusto-olfattiva', dp.qualitaGusto], ['Stato evolutivo', dp.statoEvolutivo], ['Armonia', dp.armonia], ['Qualità complessiva', dp.qualitaComplessiva]
+    ].filter(([,v]) => v);
+    if (rows.length) {
+      html += `<div class="deg-result-card ais" style="margin-top:10px">
+        <div class="deg-result-header">
+          <span class="deg-result-label ais"><i class="ti ti-clipboard-list"></i>Scheda AIS — analitico-descrittiva</span>
+        </div>
+        <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:.75rem">
+          ${rows.map(([l,v]) => `<div style="font-size:12px;color:var(--muted)"><b style="color:var(--ink)">${l}:</b> ${v}</div>`).join('')}
+        </div>
+        ${dp.descrittori ? `<div class="deg-note">Descrittori: ${dp.descrittori}</div>` : ''}
+      </div>`;
+    }
+  }
+  return html;
+}
+function renderFisarDegCard(w) {
+  const p = w.fisarParams;
+  const asp = Math.max(0,p.limp)+Math.max(0,p.col)+Math.max(0,p.flu)+(p.eff>=0?p.eff:0);
+  const aspMax = p.eff >= 0 ? 20 : 15;
+  const pro = p.fr+p.pint+p.pers+p.qual+p.arm+p.tip;
+  const gu  = p.gfr+p.gst+p.morb+p.dur+p.pai+p.garm+p.gtip+p.gqual+p.evol+p.ecc;
+  return `<div class="deg-result-card fisar" style="margin-top:10px">
+    <div class="deg-result-header">
+      <span class="deg-result-label fisar"><i class="ti ti-award"></i>Scheda FISAR${degPrimaryBadge(w,'fisar')}</span>
+      <span class="deg-score-big fisar">${w.fisarScore || '—'}<span style="font-size:13px;color:var(--muted)">/100</span></span>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:.75rem">
+      <div style="text-align:center;padding:8px;background:var(--bg);border-radius:8px;border:0.5px solid var(--border)"><div style="font-size:18px;font-weight:500;color:var(--fisar)">${Math.round((asp/aspMax)*20)}</div><div style="font-size:10px;color:var(--muted)">Aspetto /20</div></div>
+      <div style="text-align:center;padding:8px;background:var(--bg);border-radius:8px;border:0.5px solid var(--border)"><div style="font-size:18px;font-weight:500;color:var(--fisar)">${Math.round((pro/30)*30)}</div><div style="font-size:10px;color:var(--muted)">Profumo /30</div></div>
+      <div style="text-align:center;padding:8px;background:var(--bg);border-radius:8px;border:0.5px solid var(--border)"><div style="font-size:18px;font-weight:500;color:var(--fisar)">${Math.round((gu/50)*50)}</div><div style="font-size:10px;color:var(--muted)">Gusto /50</div></div>
+    </div>
+    ${w.fpNote ? `<div class="deg-note">${w.fpNote}</div>` : ''}
+  </div>`;
+}
+function renderOnavDegCard(w) {
+  const p = w.onavParams;
+  const sum = (...vals) => vals.reduce((a,b) => a + (b || 0), 0);
+  const vista = sum(p.vLimp, p.vTon, p.vInt);
+  const olfatto = sum(p.oFra, p.oInt, p.oFin, p.oArm);
+  const gusto = sum(p.gFra, p.gInt, p.gCorpo, p.gArm, p.gPers, p.gRetro);
+  const giudizio = p.giud || 0;
+  return `<div class="deg-result-card onav" style="margin-top:10px">
+    <div class="deg-result-header">
+      <span class="deg-result-label onav"><i class="ti ti-award"></i>Scheda ONAV${degPrimaryBadge(w,'onav')}</span>
+      <span class="deg-score-big onav">${w.onavScore || '—'}<span style="font-size:13px;color:var(--muted)">/100</span></span>
+    </div>
+    <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:.75rem">
+      <div style="text-align:center;padding:8px;background:var(--bg);border-radius:8px;border:0.5px solid var(--border)"><div style="font-size:18px;font-weight:500;color:var(--onav)">${vista}</div><div style="font-size:10px;color:var(--muted)">Vista /18</div></div>
+      <div style="text-align:center;padding:8px;background:var(--bg);border-radius:8px;border:0.5px solid var(--border)"><div style="font-size:18px;font-weight:500;color:var(--onav)">${olfatto}</div><div style="font-size:10px;color:var(--muted)">Olfatto /30</div></div>
+      <div style="text-align:center;padding:8px;background:var(--bg);border-radius:8px;border:0.5px solid var(--border)"><div style="font-size:18px;font-weight:500;color:var(--onav)">${gusto}</div><div style="font-size:10px;color:var(--muted)">Gusto /44</div></div>
+      <div style="text-align:center;padding:8px;background:var(--bg);border-radius:8px;border:0.5px solid var(--border)"><div style="font-size:18px;font-weight:500;color:var(--onav)">${giudizio}</div><div style="font-size:10px;color:var(--muted)">Giudizio /8</div></div>
+    </div>
+    ${w.onvNote ? `<div class="deg-note">${w.onvNote}</div>` : ''}
+  </div>`;
+}
+function renderFisarDescDegCard(w, showScore) {
+  const p = w.fisarDescParams;
+  const rows = [
+    ['Limpidezza', p.limpidezza], ['Trasparenza', p.trasparenza], ['Tonalità', p.tonalita], ['Intensità colore', p.intensitaColore],
+    ['Fluidità', p.fluidita], ['Grana perlage', p.perlageGrana], ['Persistenza perlage', p.perlagePersistenza],
+    ['Intensità olfattiva', p.intensitaOlf], ['Franchezza', p.franchezza], ['Finezza', p.finezza], ['Complessità', p.complessita],
+    ['Corpo', p.corpo], ['Alcolicità', p.alcolicita], ['Morbidezza', p.morbidezza], ['Zuccheri', p.zuccheri],
+    ['Acidità', p.acidita], ['Sapidità', p.sapidita], ['Tannicità', p.tannicita], ['Effervescenza', p.effervescenzaGusto], ['Equilibrio', p.equilibrio],
+    ['Aroma di bocca — intensità', p.aromaIntensita], ['Aroma di bocca — qualità', p.aromaQualita], ['Fin di bocca (P.A.I.)', p.pai],
+    ['Stato evolutivo', p.stato]
+  ].filter(([,v]) => v);
+  return `<div class="deg-result-card fisar" style="margin-top:10px">
+    <div class="deg-result-header">
+      <span class="deg-result-label fisar"><i class="ti ti-award"></i>Scheda FISAR — descrittiva${degPrimaryBadge(w,'fisar_desc')}</span>
+      ${showScore && w.score ? `<span class="deg-score-big fisar">${w.score}<span style="font-size:13px;color:var(--muted)">/100</span></span>` : ''}
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:.75rem">
+      ${rows.map(([l,v]) => `<div style="font-size:12px;color:var(--muted)"><b style="color:var(--ink)">${l}:</b> ${v}</div>`).join('')}
+    </div>
+    ${p.naturaProfumi ? `<div class="deg-note">Natura dei profumi: ${p.naturaProfumi}</div>` : ''}
+    ${p.naturaAromi ? `<div class="deg-note">Natura degli aromi: ${p.naturaAromi}</div>` : ''}
+    ${p.considerazioni ? `<div class="deg-note">${p.considerazioni}</div>` : ''}
+  </div>`;
+}
+function renderFisDegCard(w, showScore) {
+  const p = w.fisDescParams;
+  const rows = [
+    ['Colore', p.colore], ['Densità cromatica', p.densita], ['Limpidezza', p.limpidezza], ['Consistenza', p.consistenza],
+    ['Grana bollicine', p.effGrana], ['Numero bollicine', p.effNumero], ['Persistenza bollicine', p.effPersistenza],
+    ['Intensità olfattiva', p.intensitaOlf], ['Complessità', p.complessita], ['Qualità olfattiva', p.qualitaOlf], ['Sentore dominante', p.dominante],
+    ['Zuccheri', p.zuccheri], ['Alcoli', p.alcoli], ['Polialcoli', p.polialcoli], ['Acidi', p.acidi],
+    ['Tannino — quantità', p.tanninoQta], ['Tannino — qualità', p.tanninoQlt], ['Sostanze minerali', p.minerali], ['Corpo', p.corpo], ['Equilibrio', p.equilibrio],
+    ['Sviluppo — intensità', p.svIntensita], ['Sviluppo — persistenza', p.svPersistenza], ['Sviluppo — qualità', p.svQualita],
+    ['Stato evolutivo', p.stato], ['Armonia', p.armonia], ['Tipicità', p.tipicita]
+  ].filter(([,v]) => v);
+  return `<div class="deg-result-card fis" style="margin-top:10px">
+    <div class="deg-result-header">
+      <span class="deg-result-label fis"><i class="ti ti-award"></i>Scheda FIS${degPrimaryBadge(w,'fis')}</span>
+      ${showScore && w.score ? `<span class="deg-score-big fis">${w.score}<span style="font-size:13px;color:var(--muted)">/100</span></span>` : ''}
+    </div>
+    <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:.75rem">
+      ${rows.map(([l,v]) => `<div style="font-size:12px;color:var(--muted)"><b style="color:var(--ink)">${l}:</b> ${v}</div>`).join('')}
+    </div>
+    ${p.descrizione ? `<div class="deg-note">Descrizione: ${p.descrizione}</div>` : ''}
+    ${p.abbinamenti ? `<div class="deg-note">Abbinamenti: ${p.abbinamenti}</div>` : ''}
+  </div>`;
+}
+
 /* ── DETAIL ── */
 function showDetail(id) {
   currentDetailId = id;
@@ -8679,129 +8851,18 @@ function showDetail(id) {
   const chips = [w.type, w.region, w.province ? 'Prov. ' + w.province : null, w.country, w.grapes, w.abv ? w.abv + '% alc.' : null].filter(Boolean);
   const st = s => { const n = Math.round((s || 80) / 20); return '★'.repeat(n) + '☆'.repeat(5 - n); };
 
+  // Una card per ciascuna scheda compilata (fase 2: più associazioni, più
+  // schede sullo stesso vino) — quella primaria (w.degSchema) per prima,
+  // segnalata col badge "Primaria", seguita dalle eventuali secondarie.
   let degHTML = '';
-  if (w.degSchema === 'ais' && w.aisParams) {
-    const p = w.aisParams;
-    const bars = [['Limpidezza',p.limp,5],['Colore',p.col||p.colore,5],['Consistenza',p.cons,5],['Intensità olfattiva',p.oint,5],['Complessità',p.ocomp,5],['Qualità olfattiva',p.oqual,5],['Struttura',p.gstr,5],['Equilibrio',p.geq,5],['Intensità gusto-olfattiva',p.gigo,5],['Persistenza PAI',p.gpai,5],['Qualità gustativa',p.gqual,5],['Armonia',p.arm||p.armonia,10]];
-    degHTML = `<div class="deg-result-card ais">
-      <div class="deg-result-header">
-        <span class="deg-result-label ais"><i class="ti ti-award"></i>Scheda AIS</span>
-        <span class="deg-score-big ais">${w.aisScore || '—'}<span style="font-size:13px;color:var(--muted)">/100</span></span>
-      </div>
-      ${bars.map(([l,v,m])=>`<div class="deg-bar-wrap"><div class="deg-bar-label"><span>${l}</span><span>${v||0}/${m}</span></div><div class="deg-bar"><div class="deg-bar-fill ais" style="width:${Math.round(((v||0)/m)*100)}%"></div></div></div>`).join('')}
-      ${p.stato ? `<div style="margin-top:8px;font-size:12px;color:var(--ais)">Stato evolutivo: <strong>${p.stato}</strong></div>` : ''}
-      ${w.olfNote ? `<div class="deg-note">Olfattivo: ${w.olfNote}</div>` : ''}
-      ${w.gustNote ? `<div class="deg-note">Gustativo: ${w.gustNote}</div>` : ''}
-    </div>`;
-    // L'AIS compila sia la scheda a punti sia quella analitico-descrittiva:
-    // se presente, la mostriamo come card separata subito sotto.
-    if (w.aisDescParams) {
-      const dp = w.aisDescParams;
-      const rows = [
-        ['Limpidezza', dp.limpidezza], ['Colore', dp.colore], ['Consistenza', dp.consistenza],
-        ['Numero catenelle', dp.catenelle], ['Velocità ascesa', dp.velocita], ['Grana bollicine', dp.grana], ['Persistenza bollicine', dp.persistenzaBollicine],
-        ['Intensità olfattiva', dp.intensitaOlf], ['Complessità', dp.complessita], ['Qualità olfattiva', dp.qualitaOlf],
-        ['Dolcezza', dp.dolcezza], ['Acidità', dp.acidita], ['Alcolicità', dp.alcolicita], ['Tannicità', dp.tannicita],
-        ['Rotondità', dp.rotondita], ['Sapidità', dp.sapidita], ['Effervescenza', dp.effervescenzaGusto],
-        ['Intensità gusto-olfattiva', dp.intensitaGusto], ['Struttura', dp.struttura], ['Equilibrio', dp.equilibrio], ['Persistenza', dp.persistenza],
-        ['Qualità gusto-olfattiva', dp.qualitaGusto], ['Stato evolutivo', dp.statoEvolutivo], ['Armonia', dp.armonia], ['Qualità complessiva', dp.qualitaComplessiva]
-      ].filter(([,v]) => v);
-      if (rows.length) {
-        degHTML += `<div class="deg-result-card ais" style="margin-top:10px">
-          <div class="deg-result-header">
-            <span class="deg-result-label ais"><i class="ti ti-clipboard-list"></i>Scheda AIS — analitico-descrittiva</span>
-          </div>
-          <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:.75rem">
-            ${rows.map(([l,v]) => `<div style="font-size:12px;color:var(--muted)"><b style="color:var(--ink)">${l}:</b> ${v}</div>`).join('')}
-          </div>
-          ${dp.descrittori ? `<div class="deg-note">Descrittori: ${dp.descrittori}</div>` : ''}
-        </div>`;
-      }
-    }
-  } else if (w.degSchema === 'fisar' && w.fisarParams) {
-    const p = w.fisarParams;
-    const asp = Math.max(0,p.limp)+Math.max(0,p.col)+Math.max(0,p.flu)+(p.eff>=0?p.eff:0);
-    const aspMax = p.eff >= 0 ? 20 : 15;
-    const pro = p.fr+p.pint+p.pers+p.qual+p.arm+p.tip;
-    const gu  = p.gfr+p.gst+p.morb+p.dur+p.pai+p.garm+p.gtip+p.gqual+p.evol+p.ecc;
-    degHTML = `<div class="deg-result-card fisar">
-      <div class="deg-result-header">
-        <span class="deg-result-label fisar"><i class="ti ti-award"></i>Scheda FISAR</span>
-        <span class="deg-score-big fisar">${w.fisarScore || '—'}<span style="font-size:13px;color:var(--muted)">/100</span></span>
-      </div>
-      <div style="display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:.75rem">
-        <div style="text-align:center;padding:8px;background:var(--bg);border-radius:8px;border:0.5px solid var(--border)"><div style="font-size:18px;font-weight:500;color:var(--fisar)">${Math.round((asp/aspMax)*20)}</div><div style="font-size:10px;color:var(--muted)">Aspetto /20</div></div>
-        <div style="text-align:center;padding:8px;background:var(--bg);border-radius:8px;border:0.5px solid var(--border)"><div style="font-size:18px;font-weight:500;color:var(--fisar)">${Math.round((pro/30)*30)}</div><div style="font-size:10px;color:var(--muted)">Profumo /30</div></div>
-        <div style="text-align:center;padding:8px;background:var(--bg);border-radius:8px;border:0.5px solid var(--border)"><div style="font-size:18px;font-weight:500;color:var(--fisar)">${Math.round((gu/50)*50)}</div><div style="font-size:10px;color:var(--muted)">Gusto /50</div></div>
-      </div>
-      ${w.fpNote ? `<div class="deg-note">${w.fpNote}</div>` : ''}
-    </div>`;
-  } else if (w.degSchema === 'onav' && w.onavParams) {
-    const p = w.onavParams;
-    const sum = (...vals) => vals.reduce((a,b) => a + (b || 0), 0);
-    const vista = sum(p.vLimp, p.vTon, p.vInt);
-    const olfatto = sum(p.oFra, p.oInt, p.oFin, p.oArm);
-    const gusto = sum(p.gFra, p.gInt, p.gCorpo, p.gArm, p.gPers, p.gRetro);
-    const giudizio = p.giud || 0;
-    degHTML = `<div class="deg-result-card onav">
-      <div class="deg-result-header">
-        <span class="deg-result-label onav"><i class="ti ti-award"></i>Scheda ONAV</span>
-        <span class="deg-score-big onav">${w.onavScore || '—'}<span style="font-size:13px;color:var(--muted)">/100</span></span>
-      </div>
-      <div style="display:grid;grid-template-columns:repeat(4,1fr);gap:8px;margin-bottom:.75rem">
-        <div style="text-align:center;padding:8px;background:var(--bg);border-radius:8px;border:0.5px solid var(--border)"><div style="font-size:18px;font-weight:500;color:var(--onav)">${vista}</div><div style="font-size:10px;color:var(--muted)">Vista /18</div></div>
-        <div style="text-align:center;padding:8px;background:var(--bg);border-radius:8px;border:0.5px solid var(--border)"><div style="font-size:18px;font-weight:500;color:var(--onav)">${olfatto}</div><div style="font-size:10px;color:var(--muted)">Olfatto /30</div></div>
-        <div style="text-align:center;padding:8px;background:var(--bg);border-radius:8px;border:0.5px solid var(--border)"><div style="font-size:18px;font-weight:500;color:var(--onav)">${gusto}</div><div style="font-size:10px;color:var(--muted)">Gusto /44</div></div>
-        <div style="text-align:center;padding:8px;background:var(--bg);border-radius:8px;border:0.5px solid var(--border)"><div style="font-size:18px;font-weight:500;color:var(--onav)">${giudizio}</div><div style="font-size:10px;color:var(--muted)">Giudizio /8</div></div>
-      </div>
-      ${w.onvNote ? `<div class="deg-note">${w.onvNote}</div>` : ''}
-    </div>`;
-  } else if (w.degSchema === 'fisar_desc' && w.fisarDescParams) {
-    const p = w.fisarDescParams;
-    const rows = [
-      ['Limpidezza', p.limpidezza], ['Trasparenza', p.trasparenza], ['Tonalità', p.tonalita], ['Intensità colore', p.intensitaColore],
-      ['Fluidità', p.fluidita], ['Grana perlage', p.perlageGrana], ['Persistenza perlage', p.perlagePersistenza],
-      ['Intensità olfattiva', p.intensitaOlf], ['Franchezza', p.franchezza], ['Finezza', p.finezza], ['Complessità', p.complessita],
-      ['Corpo', p.corpo], ['Alcolicità', p.alcolicita], ['Morbidezza', p.morbidezza], ['Zuccheri', p.zuccheri],
-      ['Acidità', p.acidita], ['Sapidità', p.sapidita], ['Tannicità', p.tannicita], ['Effervescenza', p.effervescenzaGusto], ['Equilibrio', p.equilibrio],
-      ['Aroma di bocca — intensità', p.aromaIntensita], ['Aroma di bocca — qualità', p.aromaQualita], ['Fin di bocca (P.A.I.)', p.pai],
-      ['Stato evolutivo', p.stato]
-    ].filter(([,v]) => v);
-    degHTML = `<div class="deg-result-card fisar">
-      <div class="deg-result-header">
-        <span class="deg-result-label fisar"><i class="ti ti-award"></i>Scheda FISAR — descrittiva</span>
-        ${w.score ? `<span class="deg-score-big fisar">${w.score}<span style="font-size:13px;color:var(--muted)">/100</span></span>` : ''}
-      </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:.75rem">
-        ${rows.map(([l,v]) => `<div style="font-size:12px;color:var(--muted)"><b style="color:var(--ink)">${l}:</b> ${v}</div>`).join('')}
-      </div>
-      ${p.naturaProfumi ? `<div class="deg-note">Natura dei profumi: ${p.naturaProfumi}</div>` : ''}
-      ${p.naturaAromi ? `<div class="deg-note">Natura degli aromi: ${p.naturaAromi}</div>` : ''}
-      ${p.considerazioni ? `<div class="deg-note">${p.considerazioni}</div>` : ''}
-    </div>`;
-  } else if (w.degSchema === 'fis' && w.fisDescParams) {
-    const p = w.fisDescParams;
-    const rows = [
-      ['Colore', p.colore], ['Densità cromatica', p.densita], ['Limpidezza', p.limpidezza], ['Consistenza', p.consistenza],
-      ['Grana bollicine', p.effGrana], ['Numero bollicine', p.effNumero], ['Persistenza bollicine', p.effPersistenza],
-      ['Intensità olfattiva', p.intensitaOlf], ['Complessità', p.complessita], ['Qualità olfattiva', p.qualitaOlf], ['Sentore dominante', p.dominante],
-      ['Zuccheri', p.zuccheri], ['Alcoli', p.alcoli], ['Polialcoli', p.polialcoli], ['Acidi', p.acidi],
-      ['Tannino — quantità', p.tanninoQta], ['Tannino — qualità', p.tanninoQlt], ['Sostanze minerali', p.minerali], ['Corpo', p.corpo], ['Equilibrio', p.equilibrio],
-      ['Sviluppo — intensità', p.svIntensita], ['Sviluppo — persistenza', p.svPersistenza], ['Sviluppo — qualità', p.svQualita],
-      ['Stato evolutivo', p.stato], ['Armonia', p.armonia], ['Tipicità', p.tipicita]
-    ].filter(([,v]) => v);
-    degHTML = `<div class="deg-result-card fis">
-      <div class="deg-result-header">
-        <span class="deg-result-label fis"><i class="ti ti-award"></i>Scheda FIS</span>
-        ${w.score ? `<span class="deg-score-big fis">${w.score}<span style="font-size:13px;color:var(--muted)">/100</span></span>` : ''}
-      </div>
-      <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:.75rem">
-        ${rows.map(([l,v]) => `<div style="font-size:12px;color:var(--muted)"><b style="color:var(--ink)">${l}:</b> ${v}</div>`).join('')}
-      </div>
-      ${p.descrizione ? `<div class="deg-note">Descrizione: ${p.descrizione}</div>` : ''}
-      ${p.abbinamenti ? `<div class="deg-note">Abbinamenti: ${p.abbinamenti}</div>` : ''}
-    </div>`;
-  }
+  const order = ['ais', 'fisar', 'onav', 'fisar_desc', 'fis'].sort((a, b) => (a === w.degSchema ? -1 : 0) - (b === w.degSchema ? -1 : 0));
+  order.forEach(key => {
+    if (key === 'ais'        && w.aisParams)       degHTML += renderAisDegCard(w);
+    if (key === 'fisar'      && w.fisarParams)     degHTML += renderFisarDegCard(w);
+    if (key === 'onav'       && w.onavParams)      degHTML += renderOnavDegCard(w);
+    if (key === 'fisar_desc' && w.fisarDescParams) degHTML += renderFisarDescDegCard(w, w.degSchema === 'fisar_desc');
+    if (key === 'fis'        && w.fisDescParams)   degHTML += renderFisDegCard(w, w.degSchema === 'fis');
+  });
 
   const fmtDate = d => { if (!d) return '—'; try { return new Date(d).toLocaleDateString('it-IT',{day:'2-digit',month:'long',year:'numeric'}); } catch(e){ return d; } };
 
@@ -8988,6 +9049,13 @@ function editWine() {
   const w = myWines().find(x => x.id === currentDetailId); if (!w) return;
   exitWizardMode(); // in caso si arrivi qui da una degustazione guidata non conclusa
   openAllSections(); // in modifica mostra subito tutte le sezioni con i dati esistenti
+  // Ogni scheda già compilata in precedenza (non solo quella primaria) va
+  // considerata "toccata": altrimenti saveWine(), non vedendola tra i tab
+  // visitati in questa sessione di modifica, la cancellerebbe.
+  visitedDegTabs = new Set(
+    [['ais', w.aisParams], ['fisar', w.fisarParams], ['fisar_desc', w.fisarDescParams], ['onav', w.onavParams], ['fis', w.fisDescParams]]
+      .filter(([, params]) => params).map(([tab]) => tab)
+  );
   // Pre-fill edit id
   document.getElementById('f-edit-id').value = w.id;
   document.getElementById('form-title').textContent = 'Modifica vino';
@@ -9022,11 +9090,13 @@ function editWine() {
   set('f-tastingdate', w.tastingDate); set('f-tastingplace', w.tastingPlace);
   applyPairingToForm(w.pairing);
   set('f-notes', w.notes); set('f-tags', w.tags);
-  // Degustazione
+  // Degustazione — ogni scheda già compilata viene precompilata (non solo
+  // quella primaria/attiva): basta aprire il tab per vederla e modificarla,
+  // esattamente come accade per la scheda Libera qui sotto.
   renderDegTabs();
   const deg = w.degSchema || 'free';
   switchDeg(deg);
-  if (deg === 'ais' && w.aisParams) {
+  if (w.aisParams) {
     const p = w.aisParams;
     const r = [...document.querySelectorAll('.ais-r')];
     const vals = [p.limp,p.col||p.colore,p.cons,p.oint,p.ocomp,p.oqual,p.gstr,p.geq,p.gigo,p.gpai,p.gqual,p.arm||p.armonia];
@@ -9047,19 +9117,22 @@ function editWine() {
       };
       Object.entries(admap).forEach(([id, v]) => { const el = document.getElementById(id); if (el && v != null) el.value = v; });
     }
-  } else if (deg === 'fisar' && w.fisarParams) {
+  }
+  if (w.fisarParams) {
     const p = w.fisarParams;
     const fmap = { 'fp-limp':p.limp,'fp-col':p.col,'fp-flu':p.flu,'fp-eff':p.eff,'fp-fr':p.fr,'fp-pint':p.pint,'fp-pers':p.pers,'fp-qual':p.qual,'fp-arm':p.arm,'fp-tip':p.tip,'fp-gfr':p.gfr,'fp-gst':p.gst,'fp-morb':p.morb,'fp-dur':p.dur,'fp-pai':p.pai,'fp-garm':p.garm,'fp-gtip':p.gtip,'fp-gqual':p.gqual,'fp-evol':p.evol,'fp-ecc':p.ecc };
     Object.entries(fmap).forEach(([id, v]) => { const el = document.getElementById(id); if (el && v != null) { el.value = v; el.classList.toggle('filled', v > 0); } });
     set('fp-note', w.fpNote);
     calcFISAR();
-  } else if (deg === 'onav' && w.onavParams) {
+  }
+  if (w.onavParams) {
     const p = w.onavParams;
     const omap = { 'onv-v-limp':p.vLimp, 'onv-v-ton':p.vTon, 'onv-v-int':p.vInt, 'onv-o-fra':p.oFra, 'onv-o-int':p.oInt, 'onv-o-fin':p.oFin, 'onv-o-arm':p.oArm, 'onv-g-fra':p.gFra, 'onv-g-int':p.gInt, 'onv-g-corpo':p.gCorpo, 'onv-g-arm':p.gArm, 'onv-g-pers':p.gPers, 'onv-g-retro':p.gRetro, 'onv-giud':p.giud };
     Object.entries(omap).forEach(([id, v]) => { const el = document.getElementById(id); if (el) { el.value = (v == null ? '' : v); el.classList.toggle('filled', v != null); } });
     set('onv-note', w.onvNote);
     calcONAV();
-  } else if (deg === 'fis' && w.fisDescParams) {
+  }
+  if (w.fisDescParams) {
     const p = w.fisDescParams;
     updateFisColore();
     const fismap = {
@@ -9072,9 +9145,13 @@ function editWine() {
       'fis-stato':p.stato, 'fis-armonia':p.armonia, 'fis-tipicita':p.tipicita, 'fis-abbinamenti':p.abbinamenti
     };
     Object.entries(fismap).forEach(([id, v]) => { const el = document.getElementById(id); if (el && v != null) el.value = v; });
-    set('fis-score', w.score || 0);
-    document.getElementById('score-fis').textContent = w.score || 0;
-  } else if (deg === 'fisar_desc' && w.fisarDescParams) {
+    // Il punteggio /100 di questa scheda non ha una colonna propria in DB —
+    // vive nel campo condiviso "score", che appartiene solo a quale che sia
+    // la scheda primaria/attiva. Precompilarlo anche per una scheda
+    // secondaria mostrerebbe un punteggio che non le appartiene.
+    if (deg === 'fis') { set('fis-score', w.score || 0); document.getElementById('score-fis').textContent = w.score || 0; }
+  }
+  if (w.fisarDescParams) {
     const p = w.fisarDescParams;
     const dmap = {
       'fd-limpidezza':p.limpidezza, 'fd-trasparenza':p.trasparenza, 'fd-tonalita':p.tonalita, 'fd-intensita-colore':p.intensitaColore,
@@ -9087,15 +9164,17 @@ function editWine() {
     };
     updateTonalitaColore();
     Object.entries(dmap).forEach(([id, v]) => { const el = document.getElementById(id); if (el && v != null) el.value = v; });
-    set('fd-score', w.score || 0);
-    document.getElementById('score-fisar-desc').textContent = w.score || 0;
-  } else if (deg === 'free') {
-    set('f-score', w.score);
-    document.getElementById('score-free').textContent = w.score || 88;
-    // Punteggio già salvato dall'utente: non va sovrascritto passando da
-    // un'altra scheda, a differenza di un inserimento nuovo.
-    fScoreManuallySet = true;
+    // Stesso motivo del commento sopra per la scheda FIS: il punteggio è
+    // del campo condiviso "score", pertinente solo se questa è la primaria.
+    if (deg === 'fisar_desc') { set('fd-score', w.score || 0); document.getElementById('score-fisar-desc').textContent = w.score || 0; }
   }
+  // Il tab Libero non ha una colonna propria: mostra sempre il punteggio/
+  // note complessivi del vino, qualunque sia la scheda primaria.
+  set('f-score', w.score);
+  document.getElementById('score-free').textContent = w.score || 88;
+  // Punteggio già salvato dall'utente: non va sovrascritto passando da
+  // un'altra scheda, a differenza di un inserimento nuovo.
+  fScoreManuallySet = true;
   showScreen('screen-add');
 }
 
