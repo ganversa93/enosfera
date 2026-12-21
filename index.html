@@ -1456,16 +1456,10 @@
             <p style="font-size:11px;color:var(--muted);margin:-6px 0 1rem">Un admin dovrà approvare la richiesta prima che tu possa gestire la scheda della cantina — l'account intanto funziona normalmente come per chiunque altro.</p>
           </div>
           <div class="lfield">
-            <label>Associazione di appartenenza</label>
-            <select id="r-assoc">
-              <option value="">Nessuna / Appassionato</option>
-              <option value="AIS">AIS — Associazione Italiana Sommelier</option>
-              <option value="FISAR">FISAR — Fed. Italiana Sommelier Albergatori Ristoratori</option>
-              <option value="ONAV">ONAV — Org. Nazionale Assaggiatori Vino</option>
-              <option value="FIS">FIS — Fondazione Italiana Sommelier</option>
-            </select>
+            <label>Associazioni di appartenenza <span style="font-weight:400;color:var(--muted)">(facoltative)</span></label>
+            <div id="r-assoc-rows"></div>
+            <a href="#" onclick="addAssociationRow('r');return false;" style="font-size:12px;color:var(--wine);text-decoration:underline">+ Aggiungi associazione</a>
           </div>
-          <div class="lfield"><label>Numero tessera (opzionale)</label><input type="text" id="r-card" placeholder="es. AIS-2024-00123"></div>
           <div class="lfield" style="display:flex;align-items:flex-start;gap:9px">
             <input type="checkbox" id="r-privacy-accept" style="margin-top:3px;width:auto;flex-shrink:0">
             <label for="r-privacy-accept" style="font-size:12px;color:var(--muted);font-weight:400;cursor:pointer">Ho letto e accetto la <a href="privacy.html" target="_blank" rel="noopener" style="color:var(--wine);text-decoration:underline">Privacy Policy</a> *</label>
@@ -4048,32 +4042,9 @@
     <div class="fsec collapsible collapsed" id="fsec-assoc">
       <div class="stitle fsec-header" onclick="toggleSection('fsec-assoc')"><i class="ti ti-award"></i>Associazione di appartenenza<i class="ti ti-chevron-down fsec-chevron"></i></div>
       <div class="fsec-body">
-        <div class="frow">
-          <div class="fg">
-            <label>Associazione</label>
-            <select id="p-assoc" onchange="toggleFisarMethodField()">
-              <option value="">Nessuna / Appassionato</option>
-              <option value="AIS">AIS — Associazione Italiana Sommelier</option>
-              <option value="FISAR">FISAR — Fed. Italiana Sommelier Albergatori Ristoratori</option>
-              <option value="ONAV">ONAV — Org. Nazionale Assaggiatori Vino</option>
-              <option value="FIS">FIS — Fondazione Italiana Sommelier</option>
-            </select>
-          </div>
-          <div class="fg"><label>Numero tessera</label><input type="text" id="p-card" placeholder="es. AIS-2024-00123"></div>
-        </div>
-        <div class="fg" id="fisar-method-field" style="display:none">
-          <label>Metodo FISAR preferito</label>
-          <select id="p-fisar-method">
-            <option value="punteggio">A punteggio (0-100)</option>
-            <option value="descrittiva">Descrittiva (punteggio libero)</option>
-          </select>
-          <div style="font-size:11px;color:var(--muted);margin-top:5px">Determina quale scheda di degustazione FISAR ti viene proposta quando aggiungi un vino.</div>
-        </div>
-        <div class="fg" style="position:relative">
-          <label>Delegazione</label>
-          <input type="text" id="p-delegazione" placeholder="Scrivi per cercare o inserisci liberamente…" autocomplete="off">
-          <div style="font-size:11px;color:var(--muted);margin-top:5px">Suggerisce le delegazioni della tua associazione mentre scrivi — se non trovi la tua, scrivila comunque: viene salvata lo stesso.</div>
-        </div>
+        <p style="font-size:11px;color:var(--muted);margin:-4px 0 10px">Puoi indicare più di un'associazione — scegli quale resta quella <b>primaria</b> (determina la scheda di degustazione proposta di default, i badge pubblici e l'export).</p>
+        <div id="p-assoc-rows"></div>
+        <a href="#" onclick="addAssociationRow('p');return false;" style="font-size:12px;color:var(--wine);text-decoration:underline;display:block;margin-bottom:4px">+ Aggiungi associazione</a>
       </div>
     </div>
 
@@ -4494,7 +4465,11 @@ function switchLTab(t) {
   document.getElementById('lform-reg').style.display   = t === 'reg'   ? '' : 'none';
   document.getElementById('lform-forgot').style.display = 'none';
   document.getElementById('lform-oauth').style.display = '';
-  if (t === 'reg') switchRegType('person');
+  if (t === 'reg') {
+    switchRegType('person');
+    regAssociationRows = [newAssociationRow(true)];
+    renderAssociationRows('r');
+  }
 }
 
 function switchRegType(t) {
@@ -4630,8 +4605,14 @@ async function doRegister() {
   const firstname = document.getElementById('r-name').value.trim();
   const email     = document.getElementById('r-email').value.trim();
   const pwd       = document.getElementById('r-pwd').value;
-  const assoc     = document.getElementById('r-assoc').value;
-  const card      = document.getElementById('r-card').value.trim();
+  // Righe con associazione scelta (scarta quelle lasciate su "Nessuna /
+  // Appassionato"): se non ce n'è nessuna, associations resta [] e
+  // assoc/card/delegazione/fisarMethod restano vuoti/di default, come
+  // il comportamento di sempre per chi non indica un'associazione.
+  const filledAssocRows = regAssociationRows.filter(r => r.assoc);
+  const primaryRow = filledAssocRows.find(r => r.primary) || filledAssocRows[0] || newAssociationRow(true);
+  const assoc = primaryRow.assoc;
+  const card  = primaryRow.card.trim();
   const err       = document.getElementById('rerr');
   err.style.display = 'none';
   if (!firstname || !email || pwd.length < 6) {
@@ -4652,10 +4633,15 @@ async function doRegister() {
   btn.textContent = 'Creazione account…'; btn.disabled = true;
   let data, error;
   try {
+    const associationsPayload = filledAssocRows.map(r => ({
+      assoc: r.assoc, card: r.card.trim(),
+      delegazione: r.assoc === 'FISAR' ? normalizeDelegazione(r.delegazione, 'FISAR') : '',
+      fisarMethod: r.fisarMethod, primary: r === primaryRow,
+    }));
     ({ data, error } = await sb.auth.signUp({
       email, password: pwd,
       options: {
-        data: { full_name: firstname, assoc, card, privacy_accepted: true },
+        data: { full_name: firstname, assoc, card, privacy_accepted: true, associations: associationsPayload },
         emailRedirectTo: window.location.origin + window.location.pathname.substring(0, window.location.pathname.lastIndexOf('/') + 1) + 'confirmed.html'
       }
     }));
@@ -4691,7 +4677,9 @@ async function doRegister() {
   try {
     await sb.from('profiles').upsert({
       id: data.user.id, full_name: firstname,
-      assoc, card, delegazione: '', privacy_accepted_at: new Date().toISOString(),
+      assoc, card, delegazione: primaryRow.assoc === 'FISAR' ? normalizeDelegazione(primaryRow.delegazione, 'FISAR') : '',
+      fisar_method: primaryRow.fisarMethod, associations: associationsPayload,
+      privacy_accepted_at: new Date().toISOString(),
       signup_source: signupSource || null
     });
   } catch(_) { /* ignorato: il trigger DB copre già questo caso */ }
@@ -4765,6 +4753,7 @@ async function loadProfile(authUser) {
     assoc:             profile?.assoc || '',
     card:              profile?.card  || '',
     delegazione:       profile?.delegazione || profile?.delegazione_custom || '',
+    associations:      profile?.associations || [],
     aiScanEnabled:     profile?.ai_scan_enabled || false,
     freeScansUsed:     profile?.free_scans_used || 0,
     usesStandaloneApp: profile?.uses_standalone_app ?? null,
@@ -10167,10 +10156,142 @@ function normalizeDelegazione(raw, assoc) {
   return prefix + trimmed;
 }
 
-function toggleFisarMethodField() {
-  const assoc = document.getElementById('p-assoc')?.value;
-  const field = document.getElementById('fisar-method-field');
-  if (field) field.style.display = (assoc === 'FISAR') ? '' : 'none';
+/* ── ASSOCIAZIONI MULTIPLE ──
+   Righe ripetibili condivise da registrazione (screen 'r') e profilo
+   (screen 'p'): associazione + tessera (+ delegazione/metodo FISAR se
+   la riga è FISAR), con una sola "primaria" per riga marcata — è lei a
+   finire nei campi scalari profiles.assoc/card/delegazione/
+   fisar_method che badge, RLS, export e scelta della scheda di
+   degustazione continuano a leggere esattamente come prima (vedi
+   supabase_schema.sql, migrazione "Associazioni multiple"). L'intero
+   elenco (incluso il primario) va invece in profiles.associations. */
+const ASSOC_OPTIONS = [
+  { value: 'AIS', label: 'AIS — Associazione Italiana Sommelier' },
+  { value: 'FISAR', label: 'FISAR — Fed. Italiana Sommelier Albergatori Ristoratori' },
+  { value: 'ONAV', label: 'ONAV — Org. Nazionale Assaggiatori Vino' },
+  { value: 'FIS', label: 'FIS — Fondazione Italiana Sommelier' },
+];
+
+let regAssociationRows = [];
+let profileAssociationRows = [];
+
+// Badge pubblici di un profilo altrui: ovunque nell'app si mostra solo
+// l'associazione primaria (comportamento di sempre), ma nella Rete si è
+// deciso di mostrarle tutte — da qui i chiamanti passano showAll=true
+// solo nel feed/ricerca della Rete.
+function renderAssocBadges(assoc, associations, fontSize, showAll) {
+  const list = showAll && associations && associations.length
+    ? [...new Set(associations.map(a => a.assoc).filter(Boolean))]
+    : (assoc ? [assoc] : []);
+  return list.map(a => `<span class="assoc-badge badge-${a.toLowerCase()}" style="font-size:${fontSize}px">${a}</span>`).join('');
+}
+
+function newAssociationRow(primary) {
+  return { assoc: '', card: '', delegazione: '', fisarMethod: 'punteggio', primary: !!primary };
+}
+
+// Ricostruisce le righe per il profilo: usa profiles.associations se
+// già popolato, altrimenti una singola riga dai campi scalari esistenti
+// — così un utente che aveva già un'associazione prima di questa
+// funzione vede esattamente quello che aveva, non un form vuoto.
+function initAssociationRows(u) {
+  if (u.associations && u.associations.length) {
+    const rows = u.associations.map(r => ({
+      assoc: r.assoc || '', card: r.card || '', delegazione: r.delegazione || '',
+      fisarMethod: r.fisarMethod || 'punteggio', primary: !!r.primary,
+    }));
+    if (!rows.some(r => r.primary)) rows[0].primary = true;
+    return rows;
+  }
+  return [{ assoc: u.assoc || '', card: u.card || '', delegazione: u.delegazione || '', fisarMethod: u.fisarMethod || 'punteggio', primary: true }];
+}
+
+function getAssociationRows(screen) { return screen === 'r' ? regAssociationRows : profileAssociationRows; }
+
+function renderAssociationRows(screen) {
+  const rows = getAssociationRows(screen);
+  const container = document.getElementById(screen === 'r' ? 'r-assoc-rows' : 'p-assoc-rows');
+  if (!container) return;
+  container.innerHTML = rows.map((row, i) => `
+    <div style="border:0.5px solid var(--border);border-radius:10px;padding:10px;margin-bottom:8px">
+      <div class="frow" style="align-items:flex-end">
+        <div class="fg">
+          <label>Associazione</label>
+          <select onchange="updateAssociationRow('${screen}', ${i}, 'assoc', this.value)">
+            <option value="">Nessuna / Appassionato</option>
+            ${ASSOC_OPTIONS.map(o => `<option value="${o.value}" ${row.assoc === o.value ? 'selected' : ''}>${o.label}</option>`).join('')}
+          </select>
+        </div>
+        <div class="fg"><label>Numero tessera</label><input type="text" value="${escapeAttr(row.card)}" placeholder="es. AIS-2024-00123" oninput="updateAssociationRow('${screen}', ${i}, 'card', this.value)"></div>
+      </div>
+      ${row.assoc === 'FISAR' ? `
+        <div class="fg">
+          <label>Metodo FISAR preferito</label>
+          <select onchange="updateAssociationRow('${screen}', ${i}, 'fisarMethod', this.value)">
+            <option value="punteggio" ${row.fisarMethod !== 'descrittiva' ? 'selected' : ''}>A punteggio (0-100)</option>
+            <option value="descrittiva" ${row.fisarMethod === 'descrittiva' ? 'selected' : ''}>Descrittiva (punteggio libero)</option>
+          </select>
+          <div style="font-size:11px;color:var(--muted);margin-top:5px">Determina quale scheda di degustazione FISAR ti viene proposta quando aggiungi un vino, se questa è l'associazione primaria.</div>
+        </div>
+        <div class="fg" style="position:relative">
+          <label>Delegazione</label>
+          <input type="text" id="${screen}-assoc-delegazione-${i}" value="${escapeAttr(row.delegazione)}" placeholder="Scrivi per cercare o inserisci liberamente…" autocomplete="off" oninput="updateAssociationRow('${screen}', ${i}, 'delegazione', this.value)">
+        </div>` : ''}
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-top:2px">
+        <label style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:400;cursor:pointer">
+          <input type="radio" name="${screen}-assoc-primary" ${row.primary ? 'checked' : ''} onchange="setPrimaryAssociationRow('${screen}', ${i})" style="width:auto">
+          Associazione primaria
+        </label>
+        ${rows.length > 1 ? `<span onclick="removeAssociationRow('${screen}', ${i})" style="cursor:pointer;opacity:.6;font-size:16px;line-height:1;color:var(--muted);padding:0 2px" onmouseover="this.style.opacity=1" onmouseout="this.style.opacity=.6">×</span>` : ''}
+      </div>
+    </div>
+  `).join('');
+  rows.forEach((row, i) => {
+    if (row.assoc === 'FISAR') {
+      attachAutocomplete(`${screen}-assoc-delegazione-${i}`, () => DELEGAZIONI['FISAR'] || [], sel => {
+        updateAssociationRow(screen, i, 'delegazione', sel);
+      });
+      document.getElementById(`${screen}-assoc-delegazione-${i}`)?.addEventListener('blur', e => {
+        e.target.value = normalizeDelegazione(e.target.value, 'FISAR');
+        updateAssociationRow(screen, i, 'delegazione', e.target.value);
+      });
+    }
+  });
+}
+
+// Riscrive un solo campo nell'array in memoria: niente re-render tranne
+// quando cambia l'associazione (mostra/nasconde i campi FISAR), per non
+// far perdere il focus mentre si scrive in un campo di testo.
+function updateAssociationRow(screen, index, field, value) {
+  const rows = getAssociationRows(screen);
+  if (!rows[index]) return;
+  rows[index][field] = value;
+  if (field === 'assoc') renderAssociationRows(screen);
+}
+
+function setPrimaryAssociationRow(screen, index) {
+  getAssociationRows(screen).forEach((r, i) => { r.primary = (i === index); });
+}
+
+function addAssociationRow(screen) {
+  getAssociationRows(screen).push(newAssociationRow(getAssociationRows(screen).length === 0));
+  renderAssociationRows(screen);
+}
+
+function removeAssociationRow(screen, index) {
+  const rows = getAssociationRows(screen);
+  const wasPrimary = rows[index]?.primary;
+  rows.splice(index, 1);
+  if (wasPrimary && rows.length) rows[0].primary = true;
+  renderAssociationRows(screen);
+}
+
+// Riga primaria (o la prima, in difesa, se per qualche motivo nessuna
+// fosse marcata) — è quella che finisce nei campi scalari
+// profiles.assoc/card/delegazione/fisar_method.
+function primaryAssociationRow(screen) {
+  const rows = getAssociationRows(screen);
+  return rows.find(r => r.primary) || rows[0] || newAssociationRow(true);
 }
 
 let profileReturnScreen = 'screen-home';
@@ -10564,14 +10685,11 @@ function showProfileScreen() {
   document.getElementById('p-firstname').value = parts[0] || '';
   document.getElementById('p-lastname').value  = parts.slice(1).join(' ') || '';
   document.getElementById('p-email').value  = u.email || '';
-  document.getElementById('p-assoc').value  = u.assoc || '';
-  document.getElementById('p-fisar-method').value = u.fisarMethod || 'punteggio';
-  toggleFisarMethodField();
-  document.getElementById('p-card').value   = u.card  || '';
   document.getElementById('p-pwd-old').value = '';
   document.getElementById('p-pwd-new').value = '';
   document.getElementById('p-pwd-confirm').value = '';
-  document.getElementById('p-delegazione').value = u.delegazione || '';
+  profileAssociationRows = initAssociationRows(u);
+  renderAssociationRows('p');
 
   // Card "Associazione" e "Gestione cantina" partono aperte solo se c'è
   // già qualcosa di configurato, altrimenti restano chiuse di default
@@ -11901,7 +12019,7 @@ function searchNetworkUsers() {
   if (!q) { box.innerHTML = ''; return; }
   networkSearchTimer = setTimeout(async () => {
     const { data: results, error } = await sb
-      .from('profiles').select('id, full_name, avatar_base64, assoc')
+      .from('profiles').select('id, full_name, avatar_base64, assoc, associations')
       .ilike('full_name', `%${q}%`)
       .neq('id', currentUser.id)
       .limit(15);
@@ -11927,7 +12045,7 @@ function searchNetworkUsers() {
             : `<div style="width:36px;height:36px;border-radius:50%;background:var(--wine-pale);color:var(--wine);display:flex;align-items:center;justify-content:center;font-size:12px;font-weight:600">${initials}</div>`}
           <div style="flex:1">
             <div style="font-size:13px;color:var(--ink)">${p.full_name || 'Utente'}</div>
-            ${p.assoc ? `<span class="assoc-badge badge-${p.assoc.toLowerCase()}" style="font-size:9px">${p.assoc}</span>` : ''}
+            ${renderAssocBadges(p.assoc, p.associations, 9, true)}
           </div>
           ${btn}
         </div>`;
@@ -11969,7 +12087,8 @@ async function loadNetworkFeed() {
     onavParams: row.onav_params, onavScore: row.onav_score, onvNote: row.onv_note, fisDescParams: row.fis_params,
     olfNote: row.olf_note, gustNote: row.gust_note, fpNote: row.fp_note, degSchema: row.deg_schema,
     frontImg: row.front_img, backImg: row.back_img, wineryId: row.winery_id || null, ownerName: profMap[row.user_id]?.full_name || 'Utente',
-    ownerAvatar: profMap[row.user_id]?.avatar_base64 || '', ownerAssoc: profMap[row.user_id]?.assoc || ''
+    ownerAvatar: profMap[row.user_id]?.avatar_base64 || '', ownerAssoc: profMap[row.user_id]?.assoc || '',
+    ownerAssociations: profMap[row.user_id]?.associations || []
   }));
 
   populateNetworkFilterOptions();
@@ -12100,7 +12219,7 @@ function renderNetworkFeed() {
         <div class="wowner-row">
           ${w.ownerAvatar ? `<img src="${w.ownerAvatar}" class="wowner-avatar">` : `<div class="wowner-avatar wowner-avatar-ph"><i class="ti ti-user"></i></div>`}
           <span class="wowner-name">${w.ownerName}</span>
-          ${w.ownerAssoc ? `<span class="assoc-badge badge-${w.ownerAssoc.toLowerCase()}" style="font-size:9px">${w.ownerAssoc}</span>` : ''}
+          ${renderAssocBadges(w.ownerAssoc, w.ownerAssociations, 9, true)}
         </div>
         ${notesText ? `<div class="wnote-snip"><i class="ti ti-note" style="font-size:10px;vertical-align:-1px;margin-right:2px"></i>${notesText}</div>` : ''}
       </div>
@@ -12123,7 +12242,7 @@ function showNetworkWinePreview(id) {
       <div style="display:flex;align-items:center;justify-content:center;gap:6px;margin-top:6px;font-size:12px;color:rgba(255,255,255,.78)">
         ${w.ownerAvatar ? `<img src="${w.ownerAvatar}" style="width:20px;height:20px;border-radius:50%;object-fit:cover">` : ''}
         Degustato da ${w.ownerName}
-        ${w.ownerAssoc ? `<span class="assoc-badge badge-${w.ownerAssoc.toLowerCase()}" style="font-size:9px">${w.ownerAssoc}</span>` : ''}
+        ${renderAssocBadges(w.ownerAssoc, w.ownerAssociations, 9, true)}
       </div>
       <div class="dmedal"><b>${w.score || '—'}</b><span>/ 100</span></div>
       <div class="dchips">${chips.map(c => `<span class="dchip">${c}</span>`).join('')}</div>
@@ -12154,19 +12273,28 @@ async function saveProfile() {
     const { error } = await sb.auth.updateUser(authUpdates);
     if (error) { showLoadingOverlay(false); toastErr(error.message); return; }
   }
-  const assocVal = document.getElementById('p-assoc')?.value || '';
-  const delegazioneVal = normalizeDelegazione(document.getElementById('p-delegazione')?.value, assocVal);
-  const delInput = document.getElementById('p-delegazione');
-  if (delInput) delInput.value = delegazioneVal;
+  // Normalizza la delegazione di ogni riga FISAR in memoria prima di
+  // ricavare la primaria — stesso identico trattamento che aveva solo il
+  // singolo campo p-delegazione in precedenza.
+  profileAssociationRows.forEach(r => { if (r.assoc === 'FISAR') r.delegazione = normalizeDelegazione(r.delegazione, 'FISAR'); });
+  renderAssociationRows('p');
+  const primaryRow = primaryAssociationRow('p');
+  const assocVal = primaryRow.assoc || '';
+  const cardVal = primaryRow.card?.trim() || '';
+  const delegazioneVal = primaryRow.delegazione || '';
+  const associationsPayload = profileAssociationRows
+    .filter(r => r.assoc)
+    .map(r => ({ assoc: r.assoc, card: (r.card || '').trim(), delegazione: r.delegazione || '', fisarMethod: r.fisarMethod || 'punteggio', primary: r === primaryRow }));
   const { error: profErr } = await sb.from('profiles').upsert({
     id:                 currentUser.id,
     full_name:          fullName,
     assoc:              assocVal,
-    card:               document.getElementById('p-card')?.value.trim() || '',
+    card:               cardVal,
     delegazione:        delegazioneVal,
     avatar_base64:      pendingAvatarBase64 !== null ? pendingAvatarBase64 : (currentUser.avatarBase64 || null),
     is_public:          document.getElementById('p-is-public')?.checked || false,
-    fisar_method:       document.getElementById('p-fisar-method')?.value || 'punteggio',
+    fisar_method:       primaryRow.fisarMethod || 'punteggio',
+    associations:       associationsPayload,
     cellar_positions_tree: posTree
   });
   showLoadingOverlay(false);
@@ -12174,11 +12302,12 @@ async function saveProfile() {
   currentUser.name              = fullName;
   currentUser.email             = email;
   currentUser.assoc             = assocVal;
-  currentUser.card              = document.getElementById('p-card')?.value.trim() || '';
+  currentUser.card              = cardVal;
   currentUser.delegazione       = delegazioneVal;
+  currentUser.associations      = associationsPayload;
   if (pendingAvatarBase64 !== null) currentUser.avatarBase64 = pendingAvatarBase64;
   currentUser.isPublic = document.getElementById('p-is-public')?.checked || false;
-  currentUser.fisarMethod = document.getElementById('p-fisar-method')?.value || 'punteggio';
+  currentUser.fisarMethod = primaryRow.fisarMethod || 'punteggio';
   currentUser.cellarPosTree = JSON.parse(JSON.stringify(posTree));
   if (currentCellarOwnerId === currentUser.id) ownerCellarPosTree = currentUser.cellarPosTree;
   const initials = currentUser.name.split(' ').map(w => w[0]).join('').toUpperCase().slice(0, 2);
@@ -12467,10 +12596,9 @@ attachAutocomplete('f-doc',      () => docSuggestions);
 attachAutocomplete('dn-region',  () => GEO_REGIONS['Italia'] || []);
 attachAutocomplete('dn-region2', () => GEO_REGIONS['Italia'] || []);
 attachAutocomplete('dn-region3', () => GEO_REGIONS['Italia'] || []);
-attachAutocomplete('p-delegazione', () => DELEGAZIONI[document.getElementById('p-assoc')?.value] || []);
-document.getElementById('p-delegazione')?.addEventListener('blur', e => {
-  e.target.value = normalizeDelegazione(e.target.value, document.getElementById('p-assoc')?.value || '');
-});
+// Le righe associazione/delegazione sono generate dinamicamente da
+// renderAssociationRows(), che riaggancia l'autocomplete per ogni riga
+// FISAR ad ogni render — niente binding statico qui.
 attachAutocomplete('f-grapes-input', () => GRAPE_VARIETIES, name => addGrapeTag(name));
 document.getElementById('f-grapes-input')?.addEventListener('keydown', e => {
   if (e.key === 'Enter') { e.preventDefault(); addGrapeTag(e.target.value); }
@@ -12534,7 +12662,8 @@ Object.assign(window, {
   showNetworkScreen, showNetworkWinePreview, showProfileScreen, showScreen, startPremiumCheckout, openPremiumPortal, stepQty, switchDeg, switchLTab, switchRegType, toast,
   showGuideScreen,
   showHighlightsScreen, setHighlightsView, hlBackGrapes, hlBackRegion, hlBackShop, onHlPeriodChange, applyHlCustomPeriod,
-  toggleAdvFilters, toggleFisarMethodField, toggleNavMenu, togglePairing, toggleSection, updateGrapePct, updateTonalitaColore, updateAisColore, updateFisColore,
+  toggleAdvFilters, toggleNavMenu, togglePairing, toggleSection, updateGrapePct, updateTonalitaColore, updateAisColore, updateFisColore,
+  addAssociationRow, removeAssociationRow, setPrimaryAssociationRow, updateAssociationRow,
   updateRegionOptions, updateProvinceOptions, dismissInstallBanner, triggerInstallPrompt, resetInstallBanner,
   dismissUpdateBanner, reloadApp, setTheme,
   setNetworkFilter, toggleNetworkAdvFilters, onNetworkCountryChange, resetNetworkFilters, renderNetworkFeed,

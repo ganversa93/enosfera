@@ -2878,13 +2878,13 @@ alter table public.winery_contacts add column if not exists email text;
 -- principio già usato per get_user_id_by_email/get_cellar_position_tree.
 -- ════════════════════════════════════════════════════════════════
 create or replace function public.get_relationship_profile_brief(p_ids uuid[])
-returns table (id uuid, full_name text, avatar_base64 text, assoc text)
+returns table (id uuid, full_name text, avatar_base64 text, assoc text, associations jsonb)
 language sql
 stable
 security definer
 set search_path = public
 as $$
-  select p.id, p.full_name, p.avatar_base64, p.assoc
+  select p.id, p.full_name, p.avatar_base64, p.assoc, p.associations
   from public.profiles p
   where p.id = any(p_ids)
     and (
@@ -3739,3 +3739,48 @@ end;
 $$;
 revoke all on function public.get_admin_stats() from public, anon;
 grant execute on function public.get_admin_stats() to authenticated;
+
+-- ════════════════════════════════════════════════════════════════
+-- 2026-12-21 — Associazioni multiple per utente (fase 1: profilo e
+-- registrazione, non ancora le schede di degustazione)
+--
+-- profiles.associations (jsonb, array di {assoc, card, delegazione,
+-- fisarMethod, primary}) elenca TUTTE le associazioni di cui un utente
+-- fa parte, inclusa quella primaria. I campi scalari esistenti (assoc,
+-- card, delegazione, delegazione_custom, fisar_method) restano
+-- com'erano = "associazione primaria", derivati dalla riga con
+-- primary:true: tutto quello che li legge oggi (badge sparsi per
+-- l'app, RLS, le RPC get_relationship_profile_brief-style, export
+-- PDF/CSV, scelta della scheda di degustazione) continua a funzionare
+-- identico, zero modifiche — l'array è solo l'elenco completo in più,
+-- scritto e letto dal nuovo editor multi-riga in index.html
+-- (registrazione e profilo). Un utente esistente senza associations
+-- valorizzato (default '[]') continua a funzionare esattamente come
+-- prima: il client ricostruisce una singola riga dai campi scalari
+-- quando l'array è vuoto (vedi initAssociationRows() in index.html).
+-- ════════════════════════════════════════════════════════════════
+alter table public.profiles add column if not exists associations jsonb not null default '[]'::jsonb;
+
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  insert into public.profiles (id, full_name, assoc, card, delegazione, delegazione_custom, assoc_prompt_pending, privacy_accepted_at, associations)
+  values (
+    new.id,
+    coalesce(new.raw_user_meta_data->>'full_name', split_part(new.email, '@', 1)),
+    coalesce(new.raw_user_meta_data->>'assoc', ''),
+    coalesce(new.raw_user_meta_data->>'card', ''),
+    '', '',
+    (new.raw_app_meta_data->>'provider') = 'google',
+    case when (new.raw_user_meta_data->>'privacy_accepted')::boolean then now() else null end,
+    coalesce(new.raw_user_meta_data->'associations', '[]'::jsonb)
+  )
+  on conflict (id) do nothing;
+
+  return new;
+end;
+$$;
