@@ -3899,6 +3899,19 @@
       </div>
     </div>
 
+    <div class="fsec collapsible collapsed" id="admin-sec-announce" style="margin-top:.9rem">
+      <div class="stitle fsec-header" onclick="toggleSection('admin-sec-announce')"><i class="ti ti-mail"></i>Comunicazioni agli utenti<i class="ti ti-chevron-down fsec-chevron"></i></div>
+      <div class="fsec-body">
+        <p style="font-size:12px;color:var(--muted);margin-bottom:10px">Invia una email a tutti gli utenti registrati (annunci, novità, ringraziamenti…). Usa <code>{{SALUTO}}</code> per un saluto con nome ("Ciao Mario,") e <code>{{NOME}}</code> per il solo nome, ovunque nel testo — vengono sostituiti per ciascun destinatario.</p>
+        <div class="fg"><label>Oggetto</label><input type="text" id="admin-announce-subject" placeholder="Oggetto della email"></div>
+        <div class="fg"><label>Corpo (HTML)</label><textarea id="admin-announce-html" rows="10" style="font-family:monospace;font-size:12px"></textarea></div>
+        <button class="btn sm" onclick="loadAnnouncementDraft()"><i class="ti ti-file-text"></i>Carica bozza di ringraziamento</button>
+        <button class="btn sm" onclick="sendAnnouncementTest()"><i class="ti ti-send"></i>Invia una prova a me stesso</button>
+        <button class="btn sm primary" onclick="sendAnnouncementToAll()"><i class="ti ti-mail-forward"></i>Invia a tutti gli utenti</button>
+        <div id="admin-announce-result" style="margin-top:10px;font-size:13px"></div>
+      </div>
+    </div>
+
     <div class="fsec collapsible collapsed" id="admin-sec-search">
       <div class="stitle fsec-header" onclick="toggleSection('admin-sec-search')"><i class="ti ti-search"></i>Tutte le cantine<i class="ti ti-chevron-down fsec-chevron"></i></div>
       <div class="fsec-body">
@@ -6397,6 +6410,74 @@ async function saveDonationLink() {
   if (error) { toastErr('Errore: ' + error.message); return; }
   toast('✓ Link salvato');
 }
+
+/* ── ADMIN: comunicazioni agli utenti (send-announcement) ──
+   {{SALUTO}} e {{NOME}} vengono sostituiti lato server per ciascun
+   destinatario (vedi la Edge Function) — qui restano testo letterale. */
+const DEFAULT_ANNOUNCEMENT_SUBJECT = 'Grazie per essere parte di Enoscrigno 🍷';
+const DEFAULT_ANNOUNCEMENT_HTML = `<div style="font-family: Inter, Arial, sans-serif; background:#F8F5F1; padding:32px;">
+  <div style="max-width:480px; margin:0 auto; background:#FFFBF7; border:1px solid #e3ded6; border-radius:16px; padding:36px;">
+    <h1 style="font-family: Georgia, serif; color:#6B1839; font-size:23px; margin:0 0 18px;">Grazie di essere qui 🍷</h1>
+    <p style="color:#2A1B0A; font-size:14px; line-height:1.7; margin:0 0 14px;">{{SALUTO}}</p>
+    <p style="color:#2A1B0A; font-size:14px; line-height:1.7; margin:0 0 14px;">
+      sono Gianluca, e Enoscrigno è un progetto che porto avanti da solo, nel tempo libero, per pura passione per il vino.
+      L'ho pensato da appassionato per altri appassionati: un posto dove tenere la propria cantina in ordine e un diario di
+      degustazione serio, senza doverci rinunciare solo perché non si lavora nel settore.
+    </p>
+    <p style="color:#2A1B0A; font-size:14px; line-height:1.7; margin:0 0 16px;">
+      Grazie di essertici provato — vorrei raccontarti velocemente cosa puoi già fare in app:
+    </p>
+    <ul style="color:#2A1B0A; font-size:14px; line-height:1.9; margin:0 0 18px; padding-left:20px;">
+      <li>Diario di degustazione con le schede ufficiali <b>AIS</b>, <b>FISAR</b>, <b>ONAV</b> e <b>FIS</b> — e da poco puoi anche indicare più di un'associazione e compilarne le schede sullo stesso vino</li>
+      <li>Scansione dell'etichetta con l'intelligenza artificiale, per compilare i dati del vino in automatico</li>
+      <li>Mappa della cantina, per sapere sempre dove si trova ogni bottiglia</li>
+      <li>Condivisione della cantina con altre persone (famiglia, soci...)</li>
+      <li>Rete: segui altri appassionati e scopri cosa stanno degustando</li>
+      <li>Calendario eventi enologici della tua zona</li>
+      <li>Sezione "Approfondisci" su vitigni, denominazioni e un blog</li>
+      <li>Statistiche sulla tua cantina ed esportazione in CSV/PDF</li>
+      <li>Funziona anche offline ed è installabile come un'app vera e propria</li>
+    </ul>
+    <p style="color:#2A1B0A; font-size:14px; line-height:1.7; margin:0 0 22px;">
+      Essendo un progetto di una persona sola, ogni consiglio, segnalazione o idea per me è preziosissimo — rispondi pure
+      direttamente a questa email, oppure usa "Contattaci" dentro l'app: li leggo tutti personalmente.
+    </p>
+    <div style="text-align:center;margin:26px 0 8px">
+      <a href="https://www.enoscrigno.it" style="display:inline-block; background:#B8892A; color:#2A1B0A; font-weight:600; font-size:14px; padding:12px 30px; border-radius:30px; text-decoration:none;">Apri Enoscrigno</a>
+    </div>
+    <p style="color:#8a7f6e; font-size:13px; line-height:1.6; margin:22px 0 0; font-style:italic;">Alla prossima bottiglia,<br>Gianluca — fondatore di Enoscrigno</p>
+  </div>
+</div>`;
+
+function loadAnnouncementDraft() {
+  document.getElementById('admin-announce-subject').value = DEFAULT_ANNOUNCEMENT_SUBJECT;
+  document.getElementById('admin-announce-html').value = DEFAULT_ANNOUNCEMENT_HTML;
+}
+
+async function callSendAnnouncement(testOnly) {
+  const subject = document.getElementById('admin-announce-subject')?.value.trim();
+  const html = document.getElementById('admin-announce-html')?.value.trim();
+  const resultEl = document.getElementById('admin-announce-result');
+  if (!subject || !html) { toast('Compila oggetto e corpo email'); return; }
+  if (!testOnly && !confirm(`Inviare questa email a TUTTI gli utenti registrati? L'azione non è annullabile.`)) return;
+  resultEl.textContent = 'Invio in corso…';
+  showLoadingOverlay(true);
+  const { data, error } = await sb.functions.invoke('send-announcement', { body: { subject, html, test_only: testOnly } });
+  showLoadingOverlay(false);
+  if (error || data?.error) {
+    let msg = data?.message;
+    if (!msg && error?.context?.json) {
+      try { msg = (await error.context.json())?.message; } catch {}
+    }
+    resultEl.textContent = '✗ ' + (msg || error?.message || 'Invio non riuscito');
+    return;
+  }
+  resultEl.textContent = testOnly
+    ? '✓ Email di prova inviata al tuo indirizzo'
+    : `✓ Inviata a ${data.data.sent} utenti${data.data.failed ? ` — ${data.data.failed} invii falliti` : ''}`;
+}
+function sendAnnouncementTest()   { callSendAnnouncement(true); }
+function sendAnnouncementToAll()  { callSendAnnouncement(false); }
 
 // id del piano in modifica, o null se il form sotto alla lista sta
 // per aggiungerne uno nuovo — savePremiumPlan() guarda questa variabile
@@ -12760,6 +12841,7 @@ Object.assign(window, {
   aggregateEventsNow, testEventSource, findWineryInfoOnline, inferWineriesFromWines,
   saveScanLimits, resetScanUsage, searchScanUsersAdmin,
   saveDonationLink, savePremiumPlan, editPremiumPlan, cancelEditPremiumPlan, togglePremiumPlanActive, deletePremiumPlan,
+  loadAnnouncementDraft, sendAnnouncementTest, sendAnnouncementToAll,
   addWineryCatalogWine, removeWineryCatalogWine, useFaviconAsLogo,
   editWineryCatalogWine, cancelEditWineryCatalogWine, addWineryManually, importWineryCatalogFromShop, enrichWineryFromWebsite, enrichWineryCatalogGrapes,
   linkProducerToWinery, approveWineryClaim, rejectWineryClaim, submitWineryClaim, cancelWineryClaim, myWineryIds,
