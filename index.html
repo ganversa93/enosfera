@@ -6414,18 +6414,25 @@ async function saveDonationLink() {
 /* ── ADMIN: comunicazioni agli utenti (send-announcement) ──
    {{SALUTO}} e {{NOME}} vengono sostituiti lato server per ciascun
    destinatario (vedi la Edge Function) — qui restano testo letterale. */
-const DEFAULT_ANNOUNCEMENT_SUBJECT = 'Grazie per essere parte di Enoscrigno 🍷';
+const DEFAULT_ANNOUNCEMENT_SUBJECT = 'Buone Feste e grazie per essere parte di Enoscrigno 🎄🍷';
 const DEFAULT_ANNOUNCEMENT_HTML = `<div style="font-family: Inter, Arial, sans-serif; background:#F8F5F1; padding:32px;">
   <div style="max-width:480px; margin:0 auto; background:#FFFBF7; border:1px solid #e3ded6; border-radius:16px; padding:36px;">
-    <h1 style="font-family: Georgia, serif; color:#6B1839; font-size:23px; margin:0 0 18px;">Grazie di essere qui 🍷</h1>
+    <div style="text-align:center;margin-bottom:22px">
+      <img src="https://www.enoscrigno.it/assets/wordmark-bordeaux.png" alt="Enoscrigno" style="height:34px;width:auto">
+    </div>
+    <div style="text-align:center;background:#6B1839;border-radius:12px;padding:16px 12px;margin-bottom:24px">
+      <span style="font-family: Georgia, serif; color:#F3DFA8; font-size:20px;">🎄 Buone Feste! 🍷</span>
+    </div>
     <p style="color:#2A1B0A; font-size:14px; line-height:1.7; margin:0 0 14px;">{{SALUTO}}</p>
     <p style="color:#2A1B0A; font-size:14px; line-height:1.7; margin:0 0 14px;">
-      sono Gianluca, e Enoscrigno è un progetto che porto avanti da solo, nel tempo libero, per pura passione per il vino.
-      L'ho pensato da appassionato per altri appassionati: un posto dove tenere la propria cantina in ordine e un diario di
-      degustazione serio, senza doverci rinunciare solo perché non si lavora nel settore.
+      con il Natale alle porte volevo fermarmi un attimo per farti i miei migliori auguri di Buone Feste e, insieme, per
+      ringraziarti davvero di essere parte di Enoscrigno. Sono Gianluca, e questo progetto lo porto avanti da solo, nel
+      tempo libero, per pura passione per il vino — pensato da un appassionato per altri appassionati: un posto dove
+      tenere la propria cantina in ordine e un diario di degustazione serio, senza doverci rinunciare solo perché non si
+      lavora nel settore.
     </p>
     <p style="color:#2A1B0A; font-size:14px; line-height:1.7; margin:0 0 16px;">
-      Grazie di essertici provato — vorrei raccontarti velocemente cosa puoi già fare in app:
+      Vorrei raccontarti velocemente cosa puoi già fare in app:
     </p>
     <ul style="color:#2A1B0A; font-size:14px; line-height:1.9; margin:0 0 18px; padding-left:20px;">
       <li>Diario di degustazione con le schede ufficiali <b>AIS</b>, <b>FISAR</b>, <b>ONAV</b> e <b>FIS</b> — e da poco puoi anche indicare più di un'associazione e compilarne le schede sullo stesso vino</li>
@@ -6445,7 +6452,7 @@ const DEFAULT_ANNOUNCEMENT_HTML = `<div style="font-family: Inter, Arial, sans-s
     <div style="text-align:center;margin:26px 0 8px">
       <a href="https://www.enoscrigno.it" style="display:inline-block; background:#B8892A; color:#2A1B0A; font-weight:600; font-size:14px; padding:12px 30px; border-radius:30px; text-decoration:none;">Apri Enoscrigno</a>
     </div>
-    <p style="color:#8a7f6e; font-size:13px; line-height:1.6; margin:22px 0 0; font-style:italic;">Alla prossima bottiglia,<br>Gianluca — fondatore di Enoscrigno</p>
+    <p style="color:#8a7f6e; font-size:13px; line-height:1.6; margin:22px 0 0; font-style:italic;">Buone Feste e alla prossima bottiglia,<br>Gianluca — fondatore di Enoscrigno 🎄</p>
   </div>
 </div>`;
 
