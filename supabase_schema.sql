@@ -2877,6 +2877,7 @@ alter table public.winery_contacts add column if not exists email text;
 -- nel frontend serva il profilo "breve" di un altro utente) — stesso
 -- principio già usato per get_user_id_by_email/get_cellar_position_tree.
 -- ════════════════════════════════════════════════════════════════
+drop function if exists public.get_relationship_profile_brief(uuid[]);
 create or replace function public.get_relationship_profile_brief(p_ids uuid[])
 returns table (id uuid, full_name text, avatar_base64 text, assoc text, associations jsonb)
 language sql
