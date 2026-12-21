@@ -10214,16 +10214,14 @@ function renderAssociationRows(screen) {
   if (!container) return;
   container.innerHTML = rows.map((row, i) => `
     <div style="border:0.5px solid var(--border);border-radius:10px;padding:10px;margin-bottom:8px">
-      <div class="frow" style="align-items:flex-end">
-        <div class="fg">
-          <label>Associazione</label>
-          <select onchange="updateAssociationRow('${screen}', ${i}, 'assoc', this.value)">
-            <option value="">Nessuna / Appassionato</option>
-            ${ASSOC_OPTIONS.map(o => `<option value="${o.value}" ${row.assoc === o.value ? 'selected' : ''}>${o.label}</option>`).join('')}
-          </select>
-        </div>
-        <div class="fg"><label>Numero tessera</label><input type="text" value="${escapeAttr(row.card)}" placeholder="es. AIS-2024-00123" oninput="updateAssociationRow('${screen}', ${i}, 'card', this.value)"></div>
+      <div class="fg">
+        <label>Associazione</label>
+        <select onchange="updateAssociationRow('${screen}', ${i}, 'assoc', this.value)">
+          <option value="">Nessuna / Appassionato</option>
+          ${ASSOC_OPTIONS.map(o => `<option value="${o.value}" ${row.assoc === o.value ? 'selected' : ''}>${o.label}</option>`).join('')}
+        </select>
       </div>
+      <div class="fg"><label>Numero tessera</label><input type="text" value="${escapeAttr(row.card)}" placeholder="es. AIS-2024-00123" oninput="updateAssociationRow('${screen}', ${i}, 'card', this.value)"></div>
       ${row.assoc === 'FISAR' ? `
         <div class="fg">
           <label>Metodo FISAR preferito</label>
