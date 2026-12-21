@@ -3904,6 +3904,7 @@
       <div class="fsec-body">
         <p style="font-size:12px;color:var(--muted);margin-bottom:10px">Invia una email a tutti gli utenti registrati (annunci, novità, ringraziamenti…). Usa <code>{{SALUTO}}</code> per un saluto con nome ("Ciao Mario,") e <code>{{NOME}}</code> per il solo nome, ovunque nel testo — vengono sostituiti per ciascun destinatario.</p>
         <div class="fg"><label>Oggetto</label><input type="text" id="admin-announce-subject" placeholder="Oggetto della email"></div>
+        <div class="fg"><label>Carica un file HTML</label><input type="file" id="admin-announce-file" accept=".html,.htm,text/html" onchange="loadAnnouncementFromFile(event)"></div>
         <div class="fg"><label>Corpo (HTML)</label><textarea id="admin-announce-html" rows="10" style="font-family:monospace;font-size:12px"></textarea></div>
         <button class="btn sm" onclick="loadAnnouncementDraft()"><i class="ti ti-file-text"></i>Carica bozza di ringraziamento</button>
         <button class="btn sm" onclick="sendAnnouncementTest()"><i class="ti ti-send"></i>Invia una prova a me stesso</button>
@@ -6459,6 +6460,22 @@ const DEFAULT_ANNOUNCEMENT_HTML = `<div style="font-family: Inter, Arial, sans-s
 function loadAnnouncementDraft() {
   document.getElementById('admin-announce-subject').value = DEFAULT_ANNOUNCEMENT_SUBJECT;
   document.getElementById('admin-announce-html').value = DEFAULT_ANNOUNCEMENT_HTML;
+}
+
+// Carica il corpo HTML da un file invece di incollarlo a mano — comodo
+// quando il testo arriva già pronto come file .html (es. una bozza
+// preparata altrove). Non tocca l'oggetto: quello resta da scrivere/
+// modificare nel campo sopra.
+function loadAnnouncementFromFile(e) {
+  const file = e.target?.files?.[0];
+  if (!file) return;
+  const reader = new FileReader();
+  reader.onload = () => {
+    document.getElementById('admin-announce-html').value = reader.result;
+    toast('✓ HTML caricato dal file — controllalo prima di inviare');
+  };
+  reader.onerror = () => toastErr('Errore nella lettura del file');
+  reader.readAsText(file);
 }
 
 async function callSendAnnouncement(testOnly) {
@@ -12848,7 +12865,7 @@ Object.assign(window, {
   aggregateEventsNow, testEventSource, findWineryInfoOnline, inferWineriesFromWines,
   saveScanLimits, resetScanUsage, searchScanUsersAdmin,
   saveDonationLink, savePremiumPlan, editPremiumPlan, cancelEditPremiumPlan, togglePremiumPlanActive, deletePremiumPlan,
-  loadAnnouncementDraft, sendAnnouncementTest, sendAnnouncementToAll,
+  loadAnnouncementDraft, loadAnnouncementFromFile, sendAnnouncementTest, sendAnnouncementToAll,
   addWineryCatalogWine, removeWineryCatalogWine, useFaviconAsLogo,
   editWineryCatalogWine, cancelEditWineryCatalogWine, addWineryManually, importWineryCatalogFromShop, enrichWineryFromWebsite, enrichWineryCatalogGrapes,
   linkProducerToWinery, approveWineryClaim, rejectWineryClaim, submitWineryClaim, cancelWineryClaim, myWineryIds,
