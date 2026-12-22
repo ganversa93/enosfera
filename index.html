@@ -4170,7 +4170,10 @@
   <div class="install-banner-text">
     <b>Installa Enoscrigno</b>
     <span id="install-banner-msg"></span>
-    <a href="#" class="install-banner-dismiss" onclick="dismissInstallBanner(); return false;">Non mi interessa</a>
+    <span style="display:flex;gap:10px;margin-top:2px">
+      <a href="installa.html" target="_blank" rel="noopener" class="install-banner-dismiss">Come si fa?</a>
+      <a href="#" class="install-banner-dismiss" onclick="dismissInstallBanner(); return false;">Non mi interessa</a>
+    </span>
   </div>
   <button class="btn sm primary" id="install-banner-cta" onclick="triggerInstallPrompt()" style="display:none">Installa</button>
 </div>
@@ -5192,6 +5195,12 @@ function maybeShowInstallBanner() {
   if (isStandaloneApp() || localStorage.getItem(INSTALL_DISMISS_KEY) === '1') return;
   if (isIosDevice()) showInstallBanner('ios');
   else if (deferredInstallPrompt) showInstallBanner('android');
+  // Browser/piattaforme che non emettono 'beforeinstallprompt' (desktop
+  // prima della soglia di engagement di Chrome, Firefox, Safari su Mac…):
+  // prima non mostravamo nulla, lasciando l'utente senza alcun indizio che
+  // l'installazione fosse possibile. Mostriamo comunque il banner, solo
+  // con link alla guida invece del bottone "Installa" one-tap.
+  else showInstallBanner('generic');
 }
 
 function showInstallBanner(kind) {
@@ -5201,6 +5210,9 @@ function showInstallBanner(kind) {
   const cta = document.getElementById('install-banner-cta');
   if (kind === 'ios') {
     msg.innerHTML = 'Tocca <i class="ti ti-share-2"></i> Condividi, poi "Aggiungi a Home"';
+    cta.style.display = 'none';
+  } else if (kind === 'generic') {
+    msg.textContent = 'Si può installare come un\'app vera, anche su questo dispositivo.';
     cta.style.display = 'none';
   } else {
     msg.textContent = 'Aggiungila alla schermata Home per aprirla come un\'app, anche offline.';
