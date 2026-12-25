@@ -2376,14 +2376,14 @@
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:10px">
         <div>
           <div style="font-size:11px;color:var(--muted);margin-bottom:5px">Fronte etichetta</div>
-          <div class="upload-z" onclick="document.getElementById('img-front').click()">
+          <div class="upload-z" onclick="openImagePicker('img-front')">
             <input type="file" id="img-front" accept="image/*" style="display:none" onchange="previewImg(this,'prev-front','front')">
             <div id="prev-front"><i class="ti ti-photo-up" aria-hidden="true"></i><p><b>Carica</b> o scatta foto</p></div>
           </div>
         </div>
         <div>
           <div style="font-size:11px;color:var(--muted);margin-bottom:5px">Controetichetta</div>
-          <div class="upload-z" onclick="document.getElementById('img-back').click()">
+          <div class="upload-z" onclick="openImagePicker('img-back')">
             <input type="file" id="img-back" accept="image/*" style="display:none" onchange="previewImg(this,'prev-back','back')">
             <div id="prev-back"><i class="ti ti-photo-up" aria-hidden="true"></i><p><b>Carica</b> o scatta foto</p></div>
           </div>
@@ -7358,7 +7358,9 @@ async function initApp() {
   winesCache = await loadWines();
   showLoadingOverlay(false);
   syncPendingWines();
-  showScreen('screen-home');
+  const pendingDraft = getFreshFormDraft();
+  if (pendingDraft) restoreFormDraft(pendingDraft);
+  else showScreen('screen-home');
   maybeShowInstallBanner();
 
   // Ritorno da Stripe dopo il pagamento
@@ -8321,6 +8323,76 @@ function compressImage(file, maxDim, quality) {
   });
 }
 
+/* ══ BOZZA FORM VINO ══
+   Salvata appena prima di aprire la fotocamera, ripristinata al prossimo
+   avvio dell'app se trovata recente. Su iOS, mettere in background la PWA
+   installata per scattare con la fotocamera di sistema può far scaricare/
+   ricaricare la pagina (comportamento noto di WebKit, specie sotto
+   pressione di memoria): senza questo, lo stato JS si perde e l'utente si
+   ritrova in home a mani vuote — la segnalazione "dopo aver scattato la
+   foto... mi riporta alla home page". Solo i campi d'identità/cantina e le
+   foto già caricate (sono solo URL di Storage, leggeri da salvare): le
+   schede di degustazione restano escluse, si compilano comunque dopo aver
+   già scattato la foto nel flusso normale. */
+function draftKey() { return 'enoscrigno_wine_draft_' + (currentUser?.id || 'anon'); }
+const DRAFT_FIELD_IDS = [
+  'f-edit-id','f-name','f-producer','f-vintage','f-type','f-doc','f-grapes','f-grapes-input',
+  'f-country','f-region','f-province','f-abv','f-format','f-price','f-qty',
+  'f-date','f-shop','f-shop-category','f-drink','f-tastingdate','f-tastingplace',
+  'f-pairing-custom','f-notes','f-tags'
+];
+function openImagePicker(inputId) {
+  saveFormDraft();
+  document.getElementById(inputId).click();
+}
+function saveFormDraft() {
+  if (!currentUser) return;
+  const fields = {};
+  DRAFT_FIELD_IDS.forEach(id => { const el = document.getElementById(id); if (el) fields[id] = el.value; });
+  const draft = {
+    ts: Date.now(), fields, frontImg, backImg,
+    wineryId: selectedWineryId, grapes: selectedGrapes.slice(),
+    positions: selectedWinePositions.slice(), pairing: computePairingValue(),
+  };
+  try { localStorage.setItem(draftKey(), JSON.stringify(draft)); } catch {}
+}
+function clearFormDraft() {
+  try { localStorage.removeItem(draftKey()); } catch {}
+}
+// Bozza considerata valida solo se recente (max 2 ore) — oltre, è più
+// probabile che l'utente l'abbia semplicemente abbandonata di proposito,
+// e ripresentarla a distanza di giorni sarebbe solo confuso.
+const DRAFT_MAX_AGE_MS = 2 * 60 * 60 * 1000;
+function getFreshFormDraft() {
+  try {
+    const raw = localStorage.getItem(draftKey());
+    if (!raw) return null;
+    const draft = JSON.parse(raw);
+    if (!draft?.ts || Date.now() - draft.ts > DRAFT_MAX_AGE_MS) { clearFormDraft(); return null; }
+    return draft;
+  } catch { return null; }
+}
+function restoreFormDraft(draft) {
+  showAdd();
+  openAllSections();
+  Object.entries(draft.fields || {}).forEach(([id, v]) => { const el = document.getElementById(id); if (el) el.value = v; });
+  if (draft.fields?.['f-edit-id']) {
+    document.getElementById('form-title').textContent = 'Modifica vino';
+    document.getElementById('form-save-label').textContent = 'Salva modifiche';
+  }
+  frontImg = draft.frontImg || ''; backImg = draft.backImg || '';
+  renderAiBanner();
+  if (frontImg) document.getElementById('prev-front').innerHTML = `<img src="${frontImg}" style="width:100%;height:80px;object-fit:cover;border-radius:6px" alt="">`;
+  if (backImg)  document.getElementById('prev-back').innerHTML  = `<img src="${backImg}"  style="width:100%;height:80px;object-fit:cover;border-radius:6px" alt="">`;
+  selectedWineryId = draft.wineryId || null;
+  updateWineryLinkVisibility();
+  selectedGrapes = draft.grapes || []; renderGrapeTags();
+  selectedWinePositions = draft.positions || []; renderWinePositionPickerUI(); renderWinePositionChips();
+  applyPairingToForm(draft.pairing || '');
+  updateRegionOptions(); updateProvinceOptions();
+  toast('📋 Bozza ripristinata — l\'app si era riavviata mentre scattavi la foto');
+}
+
 async function previewImg(input, previewId, side) {
   const file = input.files[0]; if (!file) return;
   if (!navigator.onLine) {
@@ -8796,6 +8868,7 @@ async function commitSaveWine(wine, editId) {
     wine._pending = true;
     wine._targetOwnerId = currentCellarOwnerId;
     savePendingWine(wine);
+    clearFormDraft();
     toast(message);
     showScreen('screen-list');
     renderAll();
@@ -8822,6 +8895,7 @@ async function commitSaveWine(wine, editId) {
   }
   if (savedId) {
     winesCache = await loadWines();
+    clearFormDraft();
     toast(editId ? 'Scheda aggiornata!' : 'Vino aggiunto alla cantina!');
   }
   showLoadingOverlay(false);
@@ -9312,6 +9386,7 @@ function cancelForm() {
   document.getElementById('f-edit-id').value = '';
   document.getElementById('form-title').textContent = 'Aggiungi vino';
   document.getElementById('form-save-label').textContent = 'Salva in cantina';
+  clearFormDraft();
   showScreen('screen-list');
 }
 
@@ -12848,7 +12923,7 @@ Object.assign(window, {
   adjustQty, calcAIS, calcFISAR, cancelForm, closeNavMenu, deleteWine, doLogin, doLogout, doRegister, doGoogleAuth,
   showForgotPasswordForm, doForgotPassword,
   startTastingWizard, exitWizardMode, wizardBack, wizardNext,
-  editWine, duplicateWine, exportCSV, exportInventory, exportJSON, exportTasting, inviteToShareCellar, onAdvCountryChange, previewAvatar, previewImg,
+  editWine, duplicateWine, exportCSV, exportInventory, exportJSON, exportTasting, inviteToShareCellar, onAdvCountryChange, previewAvatar, previewImg, openImagePicker,
   removeCellarShareMember, removeGrapeTag, renderGrid, resendConfirmation, resendConfirmationFromProfile, resetAdvFilters, respondCellarShareInvite, respondFollowRequest, saveProfile, saveWine,
   goBackFromProfile, searchUsersToShareCellar, switchCellarOwner,
   scanBothLabels, searchNetworkUsers, sendFollowRequest, setFilter, setQtyFilter, showAdd, showComingSoon, showDetail,
