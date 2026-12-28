@@ -3994,3 +3994,36 @@ begin
   return new;
 end;
 $$;
+
+-- ════════════════════════════════════════════════════════════════
+-- 2026-12-28 — Fix get_pending_winery_claims(): auth.users.email è
+-- character varying(255), non text, e PL/pgSQL è rigido sul tipo
+-- esatto in un RETURN QUERY contro una "returns table" dichiarata
+-- text — da qui l'errore "structure of query does not match function
+-- result type" (42804) visto nei log. Basta il cast esplicito.
+-- ════════════════════════════════════════════════════════════════
+create or replace function public.get_pending_winery_claims()
+returns table (
+  id uuid, user_id uuid, winery_id uuid, proposed_name text,
+  note text, created_at timestamptz,
+  requester_name text, requester_email text, existing_winery_name text
+)
+language plpgsql
+security definer
+set search_path = public
+as $$
+begin
+  if not public.is_admin() then
+    raise exception 'not authorized';
+  end if;
+  return query
+    select c.id, c.user_id, c.winery_id, c.proposed_name, c.note, c.created_at,
+           p.full_name, u.email::text, w.name
+    from public.winery_claims c
+    left join public.profiles p on p.id = c.user_id
+    left join auth.users u on u.id = c.user_id
+    left join public.wineries w on w.id = c.winery_id
+    where c.status = 'pending'
+    order by c.created_at;
+end;
+$$;
