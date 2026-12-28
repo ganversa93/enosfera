@@ -1580,7 +1580,7 @@
         <i class="ti ti-heart"></i><span>Sostieni il progetto</span>
       </a>
     </div>
-    <div class="referral-home-banner" onclick="showProfileScreen()">
+    <div class="referral-home-banner" onclick="openReferralOverlay()">
       <i class="ti ti-gift"></i>
       <div style="flex:1">
         <b>Invita un amico, ricevi scan AI gratis</b>
@@ -4052,20 +4052,13 @@
       <div id="premium-section-body"><div style="text-align:center;padding:1rem;color:var(--muted)">Caricamento…</div></div>
     </div>
 
-    <!-- Invita un amico — scan bonus mensili per chi non è Premium -->
+    <!-- Invita un amico — scan bonus mensili per chi non è Premium.
+         Corpo riempito da renderReferralCard() (vedi anche il popup
+         richiamabile dalla home, stesso markup con un suffisso diverso
+         sugli id per evitare doppioni nel DOM). -->
     <div class="fsec" id="referral-section">
       <div class="stitle"><i class="ti ti-user-heart"></i>Invita un amico</div>
-      <p style="font-size:12px;color:var(--muted);margin:-4px 0 10px">Per ogni amico che si registra dal tuo link guadagni scan AI omaggio, fino a un tetto mensile — il bonus non si accumula da un mese all'altro.</p>
-      <div class="frow" style="align-items:flex-end">
-        <div class="fg" style="flex:1"><input type="text" id="referral-link" readonly></div>
-        <button type="button" class="btn sm primary" style="flex-shrink:0" onclick="copyReferralLink()"><i class="ti ti-copy"></i>Copia link</button>
-      </div>
-      <div id="referral-status" style="font-size:12px;color:var(--muted);margin-top:6px"></div>
-      <div class="subhead" style="margin-top:14px">Oppure invia l'invito via email</div>
-      <div class="frow" style="align-items:flex-end">
-        <div class="fg" style="flex:1"><input type="email" id="referral-invite-email" placeholder="email@amico.it"></div>
-        <button type="button" class="btn sm" id="referral-invite-btn" style="flex-shrink:0" onclick="sendReferralInviteEmail()"><i class="ti ti-send"></i>Invia invito</button>
-      </div>
+      <div id="referral-section-body"></div>
     </div>
 
     <!-- Richieste di follow in attesa -->
@@ -4293,6 +4286,20 @@
     <div class="public-prompt-actions">
       <button class="btn primary" onclick="saveAssocPrompt()"><i class="ti ti-check"></i>Salva</button>
       <button class="btn sm" onclick="dismissAssocPrompt()">Più tardi</button>
+    </div>
+  </div>
+</div>
+
+<!-- POP-UP INVITA UN AMICO — richiamabile dalla home senza passare dal
+     profilo, stesso contenuto della card nel profilo (vedi
+     renderReferralCard() e loadReferralSection() in index.html). -->
+<div class="public-prompt-overlay" id="referral-overlay">
+  <div class="public-prompt-card" style="text-align:left">
+    <i class="ti ti-gift" style="text-align:center;display:block"></i>
+    <h3 style="text-align:center">Invita un amico</h3>
+    <div id="referral-overlay-body"></div>
+    <div class="public-prompt-actions">
+      <a href="#" onclick="closeReferralOverlay();return false;" style="font-size:11px;color:var(--muted);text-decoration:underline;margin-top:2px">Chiudi</a>
     </div>
   </div>
 </div>
@@ -8573,14 +8580,32 @@ async function loadDonationLink() {
   else btn.style.display = 'none';
 }
 
-// Carica e mostra la card "Invita un amico": link personale (basato su
-// referral_code, una colonna generata dal prefisso del proprio id — vedi
-// supabase_schema.sql) e lo stato del bonus del mese corrente letto da
-// referral_rewards (assegnato dal trigger handle_new_user() quando un
-// amico invitato si registra, mai scritto dal client).
-async function loadReferralSection() {
-  const linkInput = document.getElementById('referral-link');
-  const statusEl = document.getElementById('referral-status');
+// Markup della card "Invita un amico", condiviso fra la sezione fissa nel
+// profilo (suffisso '') e il popup richiamabile dalla home (suffisso
+// '-ov') — stesso contenuto, solo id diversi per evitare doppioni nel DOM.
+function referralCardBodyHtml(suffix) {
+  return `
+    <p style="font-size:12px;color:var(--muted);margin:0 0 10px">Per ogni amico che si registra dal tuo link guadagni scan AI omaggio, fino a un tetto mensile — il bonus non si accumula da un mese all'altro.</p>
+    <div class="frow" style="align-items:center">
+      <div class="fg" style="flex:1;margin-bottom:0"><input type="text" id="referral-link${suffix}" readonly></div>
+      <button type="button" class="btn sm primary" style="flex-shrink:0" onclick="copyReferralLink('${suffix}')"><i class="ti ti-copy"></i>Copia link</button>
+    </div>
+    <div id="referral-status${suffix}" style="font-size:12px;color:var(--muted);margin-top:6px"></div>
+    <div class="subhead" style="margin-top:14px">Oppure invia l'invito via email</div>
+    <div class="frow" style="align-items:center">
+      <div class="fg" style="flex:1;margin-bottom:0"><input type="email" id="referral-invite-email${suffix}" placeholder="email@amico.it"></div>
+      <button type="button" class="btn sm" id="referral-invite-btn${suffix}" style="flex-shrink:0" onclick="sendReferralInviteEmail('${suffix}')"><i class="ti ti-send"></i>Invia invito</button>
+    </div>
+  `;
+}
+
+// Riempie link + stato del bonus del mese corrente (letto da
+// referral_rewards, assegnato dal trigger handle_new_user() quando un
+// amico invitato si registra, mai scritto dal client) per una delle due
+// istanze della card (profilo o popup home).
+async function refreshReferralStatus(suffix) {
+  const linkInput = document.getElementById('referral-link' + suffix);
+  const statusEl = document.getElementById('referral-status' + suffix);
   if (!linkInput || !currentUser?.referralCode) return;
   linkInput.value = `https://www.enoscrigno.it/?ref=${currentUser.referralCode}`;
   const period = new Date().toISOString().slice(0, 7);
@@ -8592,12 +8617,32 @@ async function loadReferralSection() {
   const invited = reward?.invited_count || 0;
   const granted = reward?.bonus_scans_granted || 0;
   const used = reward?.bonus_scans_used || 0;
-  statusEl.textContent = currentUser.aiScanEnabled
+  if (statusEl) statusEl.textContent = currentUser.aiScanEnabled
     ? `Hai invitato ${invited} amic${invited === 1 ? 'o' : 'i'} questo mese (max ${cap}) — essendo Premium non ti servono scan bonus, ma il tuo invito conta comunque.`
     : `Hai invitato ${invited} amic${invited === 1 ? 'o' : 'i'} questo mese (max ${cap}) — ${granted - used} scan bonus disponibili su ${granted} guadagnate.`;
 }
-function copyReferralLink() {
-  const linkInput = document.getElementById('referral-link');
+
+// Card fissa nel profilo.
+async function loadReferralSection() {
+  const body = document.getElementById('referral-section-body');
+  if (!body || !currentUser?.referralCode) return;
+  body.innerHTML = referralCardBodyHtml('');
+  await refreshReferralStatus('');
+}
+
+// Popup richiamabile dal banner in home, senza dover passare dal profilo.
+function openReferralOverlay() {
+  if (!currentUser?.referralCode) return;
+  document.getElementById('referral-overlay-body').innerHTML = referralCardBodyHtml('-ov');
+  refreshReferralStatus('-ov');
+  document.getElementById('referral-overlay')?.classList.add('open');
+}
+function closeReferralOverlay() {
+  document.getElementById('referral-overlay')?.classList.remove('open');
+}
+
+function copyReferralLink(suffix) {
+  const linkInput = document.getElementById('referral-link' + (suffix || ''));
   if (!linkInput?.value) return;
   navigator.clipboard?.writeText(linkInput.value).then(
     () => toast('✓ Link copiato'),
@@ -8605,9 +8650,10 @@ function copyReferralLink() {
   );
 }
 
-async function sendReferralInviteEmail() {
-  const input = document.getElementById('referral-invite-email');
-  const btn = document.getElementById('referral-invite-btn');
+async function sendReferralInviteEmail(suffix) {
+  suffix = suffix || '';
+  const input = document.getElementById('referral-invite-email' + suffix);
+  const btn = document.getElementById('referral-invite-btn' + suffix);
   const email = input?.value.trim();
   if (!email) { toast('Scrivi l\'email del tuo amico'); return; }
   btn.disabled = true; btn.textContent = 'Invio…';
@@ -13037,7 +13083,7 @@ Object.assign(window, {
   adjustQty, calcAIS, calcFISAR, cancelForm, closeNavMenu, deleteWine, doLogin, doLogout, doRegister, doGoogleAuth,
   showForgotPasswordForm, doForgotPassword,
   startTastingWizard, exitWizardMode, wizardBack, wizardNext,
-  editWine, duplicateWine, exportCSV, exportInventory, exportJSON, exportTasting, inviteToShareCellar, onAdvCountryChange, previewAvatar, previewImg, openImagePicker, copyReferralLink, sendReferralInviteEmail,
+  editWine, duplicateWine, exportCSV, exportInventory, exportJSON, exportTasting, inviteToShareCellar, onAdvCountryChange, previewAvatar, previewImg, openImagePicker, copyReferralLink, sendReferralInviteEmail, openReferralOverlay, closeReferralOverlay,
   removeCellarShareMember, removeGrapeTag, renderGrid, resendConfirmation, resendConfirmationFromProfile, resetAdvFilters, respondCellarShareInvite, respondFollowRequest, saveProfile, saveWine,
   goBackFromProfile, searchUsersToShareCellar, switchCellarOwner,
   scanBothLabels, searchNetworkUsers, sendFollowRequest, setFilter, setQtyFilter, showAdd, showComingSoon, showDetail,
