@@ -15,6 +15,14 @@
 //
 // Se un limite viene superato, la funzione risponde con errore 429
 // SENZA chiamare Anthropic — quindi non genera alcun costo.
+//
+// PROGRAMMA DI INVITO — chi non è Premium, esaurita la prova gratuita
+// a vita, può sbloccare altri scan invitando amici: ogni registrazione
+// tramite il proprio link frutta scan_limits.referral_reward_scans scan
+// bonus, fino a un tetto di referral_monthly_cap referral premiati al
+// mese (assegnati dal trigger handle_new_user() alla registrazione
+// dell'amico, mai da questa funzione). Il bonus è conteggiato per mese
+// in referral_rewards e NON si accumula da un mese all'altro.
 // ════════════════════════════════════════════════════════════════
 
 import { createClient } from 'https://esm.sh/@supabase/supabase-js@2';
@@ -93,14 +101,30 @@ Deno.serve(async (req) => {
     const FREE_TRIAL_LIMIT = limitsRow?.free_trial_limit ?? DEFAULT_FREE_TRIAL_LIMIT;
 
     // Non Premium: 5 scansioni di prova gratuite A VITA (free_scans_used
-    // non si azzera mai, a differenza di scan_usage sotto che è mensile) —
-    // esaurite quelle, la scansione resta bloccata finché non si sceglie
-    // un piano dal profilo.
+    // non si azzera mai, a differenza di scan_usage sotto che è mensile).
+    // Esaurite quelle, resta un'ultima via prima del blocco: lo scan
+    // bonus guadagnato invitando amici (programma di invito, vedi
+    // referral_rewards) — a differenza della prova gratuita, questo
+    // bonus è MENSILE e non si accumula da un mese all'altro, apposta:
+    // dare scan gratis per sempre a chi ha invitato una volta sola
+    // renderebbe troppo comodo non abbonarsi mai più. Chi vuole restare
+    // senza Premium deve continuare a portare amici veri ogni mese —
+    // per noi comunque un buono scambio anche se quella persona non si
+    // abbona mai.
+    let usingReferralBonus = false;
+    let referralBonusUsed = 0;
     if (!isPremium && (profile.free_scans_used || 0) >= FREE_TRIAL_LIMIT) {
-      return json({
-        error: 'free_trial_exhausted',
-        message: `Hai usato tutte le ${FREE_TRIAL_LIMIT} scansioni di prova gratuite. Scegli un piano Premium dal tuo profilo per continuare.`
-      }, 403);
+      const { data: rewardRow } = await sbAdmin
+        .from('referral_rewards').select('bonus_scans_granted, bonus_scans_used').eq('user_id', userId).eq('period', period).maybeSingle();
+      const granted = rewardRow?.bonus_scans_granted || 0;
+      referralBonusUsed = rewardRow?.bonus_scans_used || 0;
+      if (referralBonusUsed >= granted) {
+        return json({
+          error: 'free_trial_exhausted',
+          message: `Hai usato tutte le ${FREE_TRIAL_LIMIT} scansioni di prova gratuite. Invita un amico dal tuo profilo per guadagnarne altre questo mese, oppure scegli un piano Premium per continuare.`
+        }, 403);
+      }
+      usingReferralBonus = true;
     }
 
     // ── 3. Controlla i limiti PRIMA di chiamare Anthropic ──
@@ -199,9 +223,17 @@ Deno.serve(async (req) => {
     });
     // Oltre al contatore mensile sopra (che serve solo per monitoraggio/
     // limite globale), chi non è Premium consuma anche la prova gratuita
-    // a vita — mai per chi è Premium, che non ne ha bisogno.
+    // a vita, oppure — se quella era già esaurita — lo scan bonus mensile
+    // da referral usato per sbloccare questa chiamata. Mai per chi è
+    // Premium, che non ne ha bisogno.
     if (!isPremium) {
-      await sbAdmin.from('profiles').update({ free_scans_used: (profile.free_scans_used || 0) + 1 }).eq('id', userId);
+      if (usingReferralBonus) {
+        await sbAdmin.from('referral_rewards')
+          .update({ bonus_scans_used: referralBonusUsed + 1, updated_at: new Date().toISOString() })
+          .eq('user_id', userId).eq('period', period);
+      } else {
+        await sbAdmin.from('profiles').update({ free_scans_used: (profile.free_scans_used || 0) + 1 }).eq('id', userId);
+      }
     }
 
     return json({ data: parsed });

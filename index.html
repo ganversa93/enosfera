@@ -1401,6 +1401,15 @@
     if (camp) parts.push('utm_campaign=' + camp);
     try { localStorage.setItem('signupSource', parts.join('&')); } catch (e) {}
   })();
+
+  // Salva il codice di invito (?ref=...) in localStorage finché l'utente
+  // non si registra — stesso motivo/pattern di signupSource sopra: può
+  // arrivare dal link di un amico, navigare un po' e iscriversi solo dopo.
+  (function() {
+    var ref = new URLSearchParams(window.location.search).get('ref');
+    if (!ref) return;
+    try { localStorage.setItem('referralCode', ref); } catch (e) {}
+  })();
 </script>
 <div class="app-shell">
 
@@ -3865,6 +3874,11 @@
         <div class="frow">
           <div class="fg"><label>Prova gratuita (scansioni a vita)</label><input type="number" id="admin-scan-limit-trial" min="1"></div>
         </div>
+        <div class="frow">
+          <div class="fg"><label>Scan bonus per amico invitato</label><input type="number" id="admin-referral-reward-scans" min="1"></div>
+          <div class="fg"><label>Tetto referral premiati al mese</label><input type="number" id="admin-referral-monthly-cap" min="1"></div>
+        </div>
+        <p style="font-size:11px;color:var(--muted);margin:-6px 0 10px">Il bonus da invito è mensile, non si accumula a vita — chi esaurisce la prova gratuita può sbloccare altri scan invitando amici ogni mese.</p>
         <button class="btn sm primary" onclick="saveScanLimits()"><i class="ti ti-device-floppy"></i>Salva limiti</button>
         <button class="btn sm" style="margin-left:8px" onclick="resetScanUsage('global')"><i class="ti ti-refresh"></i>Azzera contatore globale</button>
         <div class="subhead" style="margin-top:1rem">Utilizzo di questo mese per utente</div>
@@ -4016,6 +4030,17 @@
     <div class="fsec" id="premium-section">
       <div class="stitle"><i class="ti ti-sparkles"></i>Piano Premium</div>
       <div id="premium-section-body"><div style="text-align:center;padding:1rem;color:var(--muted)">Caricamento…</div></div>
+    </div>
+
+    <!-- Invita un amico — scan bonus mensili per chi non è Premium -->
+    <div class="fsec" id="referral-section">
+      <div class="stitle"><i class="ti ti-user-heart"></i>Invita un amico</div>
+      <p style="font-size:12px;color:var(--muted);margin:-4px 0 10px">Per ogni amico che si registra dal tuo link guadagni scan AI omaggio, fino a un tetto mensile — il bonus non si accumula da un mese all'altro.</p>
+      <div class="frow" style="align-items:flex-end">
+        <div class="fg" style="flex:1"><input type="text" id="referral-link" readonly></div>
+        <button type="button" class="btn sm primary" style="flex-shrink:0" onclick="copyReferralLink()"><i class="ti ti-copy"></i>Copia link</button>
+      </div>
+      <div id="referral-status" style="font-size:12px;color:var(--muted);margin-top:6px"></div>
     </div>
 
     <!-- Richieste di follow in attesa -->
@@ -4660,10 +4685,15 @@ async function doRegister() {
       delegazione: r.assoc === 'FISAR' ? normalizeDelegazione(r.delegazione, 'FISAR') : '',
       fisarMethod: r.fisarMethod, primary: r === primaryRow,
     }));
+    // Codice di invito (programma "invita un amico"): se presente, viene
+    // validato e premiato lato server dal trigger handle_new_user(), mai
+    // qui — il client si limita a passarlo così com'è.
+    let referralCode = '';
+    try { referralCode = localStorage.getItem('referralCode') || ''; } catch (e) {}
     ({ data, error } = await sb.auth.signUp({
       email, password: pwd,
       options: {
-        data: { full_name: firstname, assoc, card, privacy_accepted: true, associations: associationsPayload },
+        data: { full_name: firstname, assoc, card, privacy_accepted: true, associations: associationsPayload, referral_code: referralCode },
         emailRedirectTo: window.location.origin + window.location.pathname.substring(0, window.location.pathname.lastIndexOf('/') + 1) + 'confirmed.html'
       }
     }));
@@ -4706,6 +4736,7 @@ async function doRegister() {
     });
   } catch(_) { /* ignorato: il trigger DB copre già questo caso */ }
   try { localStorage.removeItem('signupSource'); } catch (e) {}
+  try { localStorage.removeItem('referralCode'); } catch (e) {}
 
   if (!data.session) {
     // Conferma email nativa attiva (caso non standard nella configurazione
@@ -4776,6 +4807,7 @@ async function loadProfile(authUser) {
     card:              profile?.card  || '',
     delegazione:       profile?.delegazione || profile?.delegazione_custom || '',
     associations:      profile?.associations || [],
+    referralCode:      profile?.referral_code || '',
     aiScanEnabled:     profile?.ai_scan_enabled || false,
     freeScansUsed:     profile?.free_scans_used || 0,
     usesStandaloneApp: profile?.uses_standalone_app ?? null,
@@ -6347,19 +6379,23 @@ async function loadAdminStats() {
 
 /* ── Monitoraggio Scan AI: limiti configurabili + azzeramento contatori ── */
 async function loadScanLimits() {
-  const { data } = await sb.from('scan_limits').select('per_user_monthly_limit, global_monthly_limit, free_trial_limit').eq('id', true).maybeSingle();
+  const { data } = await sb.from('scan_limits').select('per_user_monthly_limit, global_monthly_limit, free_trial_limit, referral_reward_scans, referral_monthly_cap').eq('id', true).maybeSingle();
   document.getElementById('admin-scan-limit-user').value = data?.per_user_monthly_limit ?? 40;
   document.getElementById('admin-scan-limit-global').value = data?.global_monthly_limit ?? 800;
   document.getElementById('admin-scan-limit-trial').value = data?.free_trial_limit ?? 5;
+  document.getElementById('admin-referral-reward-scans').value = data?.referral_reward_scans ?? 3;
+  document.getElementById('admin-referral-monthly-cap').value = data?.referral_monthly_cap ?? 3;
 }
 
 async function saveScanLimits() {
   const perUser = parseInt(document.getElementById('admin-scan-limit-user').value, 10);
   const global = parseInt(document.getElementById('admin-scan-limit-global').value, 10);
   const trial = parseInt(document.getElementById('admin-scan-limit-trial').value, 10);
-  if (!perUser || !global || !trial || perUser < 1 || global < 1 || trial < 1) { toastErr('Inserisci valori validi (numeri maggiori di zero)'); return; }
+  const referralReward = parseInt(document.getElementById('admin-referral-reward-scans').value, 10);
+  const referralCap = parseInt(document.getElementById('admin-referral-monthly-cap').value, 10);
+  if (!perUser || !global || !trial || !referralReward || !referralCap || perUser < 1 || global < 1 || trial < 1 || referralReward < 1 || referralCap < 1) { toastErr('Inserisci valori validi (numeri maggiori di zero)'); return; }
   const { error } = await sb.from('scan_limits')
-    .update({ per_user_monthly_limit: perUser, global_monthly_limit: global, free_trial_limit: trial, updated_at: new Date().toISOString() })
+    .update({ per_user_monthly_limit: perUser, global_monthly_limit: global, free_trial_limit: trial, referral_reward_scans: referralReward, referral_monthly_cap: referralCap, updated_at: new Date().toISOString() })
     .eq('id', true);
   if (error) { toastErr('Errore salvataggio: ' + error.message); return; }
   toast('✓ Limiti aggiornati');
@@ -8510,6 +8546,38 @@ async function loadDonationLink() {
   if (!btn) return;
   if (data?.value) { btn.href = data.value; btn.style.display = ''; }
   else btn.style.display = 'none';
+}
+
+// Carica e mostra la card "Invita un amico": link personale (basato su
+// referral_code, una colonna generata dal prefisso del proprio id — vedi
+// supabase_schema.sql) e lo stato del bonus del mese corrente letto da
+// referral_rewards (assegnato dal trigger handle_new_user() quando un
+// amico invitato si registra, mai scritto dal client).
+async function loadReferralSection() {
+  const linkInput = document.getElementById('referral-link');
+  const statusEl = document.getElementById('referral-status');
+  if (!linkInput || !currentUser?.referralCode) return;
+  linkInput.value = `https://www.enoscrigno.it/?ref=${currentUser.referralCode}`;
+  const period = new Date().toISOString().slice(0, 7);
+  const [{ data: reward }, { data: limits }] = await Promise.all([
+    sb.from('referral_rewards').select('invited_count, bonus_scans_granted, bonus_scans_used').eq('user_id', currentUser.id).eq('period', period).maybeSingle(),
+    sb.from('scan_limits').select('referral_monthly_cap').eq('id', true).maybeSingle()
+  ]);
+  const cap = limits?.referral_monthly_cap ?? 3;
+  const invited = reward?.invited_count || 0;
+  const granted = reward?.bonus_scans_granted || 0;
+  const used = reward?.bonus_scans_used || 0;
+  statusEl.textContent = currentUser.aiScanEnabled
+    ? `Hai invitato ${invited} amic${invited === 1 ? 'o' : 'i'} questo mese (max ${cap}) — essendo Premium non ti servono scan bonus, ma il tuo invito conta comunque.`
+    : `Hai invitato ${invited} amic${invited === 1 ? 'o' : 'i'} questo mese (max ${cap}) — ${granted - used} scan bonus disponibili su ${granted} guadagnate.`;
+}
+function copyReferralLink() {
+  const linkInput = document.getElementById('referral-link');
+  if (!linkInput?.value) return;
+  navigator.clipboard?.writeText(linkInput.value).then(
+    () => toast('✓ Link copiato'),
+    () => toastErr('Impossibile copiare il link')
+  );
 }
 
 // Carica e mostra la card "Piano Premium" nel profilo: se l'utente ha già
@@ -10991,6 +11059,7 @@ function showProfileScreen() {
   loadCellarShareMembers();
   loadCellarInvitesReceived();
   loadPremiumSection();
+  loadReferralSection();
 }
 
 let pendingAvatarBase64 = null;
@@ -12923,7 +12992,7 @@ Object.assign(window, {
   adjustQty, calcAIS, calcFISAR, cancelForm, closeNavMenu, deleteWine, doLogin, doLogout, doRegister, doGoogleAuth,
   showForgotPasswordForm, doForgotPassword,
   startTastingWizard, exitWizardMode, wizardBack, wizardNext,
-  editWine, duplicateWine, exportCSV, exportInventory, exportJSON, exportTasting, inviteToShareCellar, onAdvCountryChange, previewAvatar, previewImg, openImagePicker,
+  editWine, duplicateWine, exportCSV, exportInventory, exportJSON, exportTasting, inviteToShareCellar, onAdvCountryChange, previewAvatar, previewImg, openImagePicker, copyReferralLink,
   removeCellarShareMember, removeGrapeTag, renderGrid, resendConfirmation, resendConfirmationFromProfile, resetAdvFilters, respondCellarShareInvite, respondFollowRequest, saveProfile, saveWine,
   goBackFromProfile, searchUsersToShareCellar, switchCellarOwner,
   scanBothLabels, searchNetworkUsers, sendFollowRequest, setFilter, setQtyFilter, showAdd, showComingSoon, showDetail,

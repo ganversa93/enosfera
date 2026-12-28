@@ -3785,3 +3785,122 @@ begin
   return new;
 end;
 $$;
+
+-- ════════════════════════════════════════════════════════════════
+-- 2026-12-28 — Programma di invito: scan omaggio per chi porta un
+-- amico a registrarsi (fase 1: solo scan, nessuno sconto Premium)
+--
+-- Il bonus è MENSILE, non a vita, apposta: dare scan gratis per
+-- sempre a chi ha invitato una volta sola renderebbe troppo comodo
+-- non abbonarsi mai più. Così invece, per continuare ad avere scan
+-- gratis oltre alla prova iniziale, un utente deve portare amici
+-- veri ogni mese — il che per noi è comunque un buono scambio anche
+-- se quella persona non si abbona mai.
+--
+-- referral_code è generata dal prefisso dell'id (sempre presente,
+-- zero lavoro di popolamento per gli utenti già esistenti — una
+-- collisione fra due prefissi di 8 caratteri è sostanzialmente
+-- impossibile alla scala attuale, quindi NON la rendiamo unique: non
+-- vogliamo che una registrazione fallisca per quel motivo).
+-- referred_by registra chi ha invitato chi, oltre il tetto mensile
+-- premiato compreso (solo per tracciamento, mai premiato due volte).
+-- referral_rewards tiene il conteggio per utente+mese: quanti
+-- inviti sono stati premiati (invited_count, fino al tetto) e quanti
+-- scan bonus di quel mese sono già stati usati (bonus_scans_used,
+-- confrontato con bonus_scans_granted da scan-label).
+-- ════════════════════════════════════════════════════════════════
+alter table public.profiles add column if not exists referral_code text generated always as (substr(id::text, 1, 8)) stored;
+create index if not exists profiles_referral_code_idx on public.profiles(referral_code);
+
+alter table public.profiles add column if not exists referred_by uuid references public.profiles(id) on delete set null;
+
+alter table public.scan_limits add column if not exists referral_reward_scans integer not null default 3;
+alter table public.scan_limits add column if not exists referral_monthly_cap integer not null default 3;
+
+create table if not exists public.referral_rewards (
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  period text not null,
+  invited_count integer not null default 0,
+  bonus_scans_granted integer not null default 0,
+  bonus_scans_used integer not null default 0,
+  updated_at timestamptz not null default now(),
+  primary key (user_id, period)
+);
+alter table public.referral_rewards enable row level security;
+
+drop policy if exists "referral_rewards: solo il proprietario legge" on public.referral_rewards;
+create policy "referral_rewards: solo il proprietario legge"
+  on public.referral_rewards for select
+  using (auth.uid() = user_id);
+-- Nessuna policy di insert/update per i client: solo handle_new_user()
+-- (alla registrazione dell'amico) e scan-label (al consumo) scrivono
+-- qui, entrambi security definer/service role — mai il client diretto.
+
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  inviter_id uuid;
+  ref_code text;
+  current_period text := to_char(now(), 'YYYY-MM');
+  reward_scans integer;
+  monthly_cap integer;
+begin
+  insert into public.profiles (id, full_name, assoc, card, delegazione, delegazione_custom, assoc_prompt_pending, privacy_accepted_at, associations)
+  values (
+    new.id,
+    coalesce(new.raw_user_meta_data->>'full_name', split_part(new.email, '@', 1)),
+    coalesce(new.raw_user_meta_data->>'assoc', ''),
+    coalesce(new.raw_user_meta_data->>'card', ''),
+    '', '',
+    (new.raw_app_meta_data->>'provider') = 'google',
+    case when (new.raw_user_meta_data->>'privacy_accepted')::boolean then now() else null end,
+    coalesce(new.raw_user_meta_data->'associations', '[]'::jsonb)
+  )
+  on conflict (id) do nothing;
+
+  -- Programma di invito: se la registrazione porta un codice di invito
+  -- valido (diverso dal proprio — non può succedere alla registrazione,
+  -- ma per sicurezza), registra la relazione e premia l'invitante se
+  -- non ha già raggiunto il tetto mensile di referral premiati.
+  ref_code := nullif(trim(new.raw_user_meta_data->>'referral_code'), '');
+  if ref_code is not null then
+    select id into inviter_id from public.profiles where referral_code = ref_code and id <> new.id limit 1;
+    if inviter_id is not null then
+      update public.profiles set referred_by = inviter_id where id = new.id;
+
+      select referral_reward_scans, referral_monthly_cap into reward_scans, monthly_cap
+      from public.scan_limits where id = true;
+      reward_scans := coalesce(reward_scans, 3);
+      monthly_cap := coalesce(monthly_cap, 3);
+
+      insert into public.referral_rewards (user_id, period, invited_count, bonus_scans_granted)
+      values (inviter_id, current_period, 0, 0)
+      on conflict (user_id, period) do nothing;
+
+      update public.referral_rewards
+      set invited_count = invited_count + 1,
+          bonus_scans_granted = bonus_scans_granted + reward_scans,
+          updated_at = now()
+      where user_id = inviter_id and period = current_period and invited_count < monthly_cap;
+    end if;
+  end if;
+
+  return new;
+end;
+$$;
+
+-- scan_limits conteneva solo impostazioni ad uso admin finora (da qui la
+-- policy "solo admin legge"), ma referral_monthly_cap/referral_reward_scans
+-- servono ora anche alla card "Invita un amico" nel profilo di OGNI
+-- utente (per mostrare il tetto mensile) — nessun dato sensibile in
+-- questa tabella, sono solo numeri di configurazione, quindi allarghiamo
+-- la lettura a chiunque sia autenticato invece di creare una RPC apposta
+-- per un singolo intero. Le policy permissive si combinano in OR, quindi
+-- questa si aggiunge a "scan_limits: solo admin legge" senza rimuoverla.
+drop policy if exists "scan_limits: utenti autenticati leggono i limiti" on public.scan_limits;
+create policy "scan_limits: utenti autenticati leggono i limiti"
+  on public.scan_limits for select to authenticated using (true);
