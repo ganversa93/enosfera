@@ -3924,3 +3924,73 @@ alter table public.referral_invite_sends enable row level security;
 create index if not exists referral_invite_sends_user_sent_idx on public.referral_invite_sends(user_id, sent_at);
 -- Nessuna policy per i client: solo send-referral-invite (service role)
 -- legge/scrive qui, per il conteggio del rate-limit.
+
+-- ════════════════════════════════════════════════════════════════
+-- 2026-12-29 — Regione/provincia dell'UTENTE (non del vino): raccolte
+-- alla registrazione e modificabili dal profilo, entrambe facoltative.
+-- Non sono mostrate ad altri utenti: servono solo in vista di future
+-- funzioni localizzate (eventi/contenuti vicino a te, eventuali
+-- pubblicità mirate per zona) — oggi il profilo non aveva alcun dato
+-- di localizzazione dell'utente stesso (solo del vino/della cantina).
+-- ════════════════════════════════════════════════════════════════
+alter table public.profiles add column if not exists region text not null default '';
+alter table public.profiles add column if not exists province text not null default '';
+
+create or replace function public.handle_new_user()
+returns trigger
+language plpgsql
+security definer
+set search_path = public
+as $$
+declare
+  inviter_id uuid;
+  ref_code text;
+  current_period text := to_char(now(), 'YYYY-MM');
+  reward_scans integer;
+  monthly_cap integer;
+begin
+  insert into public.profiles (id, full_name, assoc, card, delegazione, delegazione_custom, assoc_prompt_pending, privacy_accepted_at, associations, region, province)
+  values (
+    new.id,
+    coalesce(new.raw_user_meta_data->>'full_name', split_part(new.email, '@', 1)),
+    coalesce(new.raw_user_meta_data->>'assoc', ''),
+    coalesce(new.raw_user_meta_data->>'card', ''),
+    '', '',
+    (new.raw_app_meta_data->>'provider') = 'google',
+    case when (new.raw_user_meta_data->>'privacy_accepted')::boolean then now() else null end,
+    coalesce(new.raw_user_meta_data->'associations', '[]'::jsonb),
+    coalesce(new.raw_user_meta_data->>'region', ''),
+    coalesce(new.raw_user_meta_data->>'province', '')
+  )
+  on conflict (id) do nothing;
+
+  -- Programma di invito: se la registrazione porta un codice di invito
+  -- valido (diverso dal proprio — non può succedere alla registrazione,
+  -- ma per sicurezza), registra la relazione e premia l'invitante se
+  -- non ha già raggiunto il tetto mensile di referral premiati.
+  ref_code := nullif(trim(new.raw_user_meta_data->>'referral_code'), '');
+  if ref_code is not null then
+    select id into inviter_id from public.profiles where referral_code = ref_code and id <> new.id limit 1;
+    if inviter_id is not null then
+      update public.profiles set referred_by = inviter_id where id = new.id;
+
+      select referral_reward_scans, referral_monthly_cap into reward_scans, monthly_cap
+      from public.scan_limits where id = true;
+      reward_scans := coalesce(reward_scans, 3);
+      monthly_cap := coalesce(monthly_cap, 3);
+
+      insert into public.referral_rewards (user_id, period, invited_count, bonus_scans_granted)
+      values (inviter_id, current_period, 0, 0)
+      on conflict (user_id, period) do nothing;
+
+      update public.referral_rewards
+      set invited_count = invited_count + 1,
+          bonus_scans_granted = bonus_scans_granted + reward_scans,
+          updated_at = now()
+      where user_id = inviter_id and period = current_period and invited_count < monthly_cap;
+    end if;
+  end if;
+
+  return new;
+end;
+$$;

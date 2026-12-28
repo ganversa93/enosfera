@@ -1471,6 +1471,8 @@
           <div class="lfield"><label>Nome e cognome *</label><input type="text" id="r-name" placeholder="Mario Rossi"></div>
           <div class="lfield"><label>Email *</label><input type="email" id="r-email" placeholder="nome@email.it"></div>
           <div class="lfield"><label>Password * (min. 6 caratteri)</label><input type="password" id="r-pwd" placeholder="••••••••"></div>
+          <div class="lfield"><label>Regione <span style="font-weight:400;color:var(--muted)">(facoltativa)</span></label><input type="text" id="r-region" placeholder="es. Veneto" autocomplete="off" oninput="updateRegProvinceOptions()"></div>
+          <div class="lfield"><label>Provincia <span style="font-weight:400;color:var(--muted)">(facoltativa)</span></label><input type="text" id="r-province" placeholder="es. Verona" autocomplete="off"></div>
           <div id="lreg-winery-fields" style="display:none">
             <div class="lfield"><label>Nome della tua cantina *</label><input type="text" id="r-winery-name" placeholder="Scrivi il nome esatto — se è già in anagrafica ti colleghiamo lì, altrimenti la proponiamo come nuova" autocomplete="off"></div>
             <div class="lfield"><label>Messaggio per l'admin <span style="font-weight:400;color:var(--muted)">(facoltativo)</span></label><textarea id="r-winery-note" rows="2" placeholder="es. Sono il titolare/referente di questa cantina"></textarea></div>
@@ -4036,6 +4038,11 @@
         <div class="fg"><label>Cognome</label><input type="text" id="p-lastname" placeholder="Rossi"></div>
       </div>
       <div class="fg"><label>Email</label><input type="email" id="p-email" placeholder="mario@email.it"></div>
+      <div class="frow">
+        <div class="fg" style="position:relative"><label>Regione <span style="font-weight:400;color:var(--muted)">(facoltativa)</span></label><input type="text" id="p-region" placeholder="es. Veneto" autocomplete="off" oninput="updateProfileProvinceOptions()"></div>
+        <div class="fg" style="position:relative"><label>Provincia <span style="font-weight:400;color:var(--muted)">(facoltativa)</span></label><input type="text" id="p-province" placeholder="es. Verona" autocomplete="off"></div>
+      </div>
+      <p style="font-size:11px;color:var(--muted);margin:-6px 0 10px">Ci serve solo per proporti in futuro eventi e contenuti più vicini a te — non viene mostrata ad altri utenti.</p>
 
       <div class="subhead">Cambia password</div>
       <div class="fg"><label>Password attuale</label><input type="password" id="p-pwd-old" placeholder="••••••••"></div>
@@ -4455,6 +4462,18 @@ let editingWineryWineId = null; // id del vino-catalogo in modifica nella riga d
 let currentEventId = null;          // evento aperto sulla schermata dettaglio (null = nuovo evento)
 let currentEventData = null;        // riga completa dell'evento aperto (per "Duplica evento")
 let eventProvinceSuggestions = [];  // autocomplete provincia nella scheda evento (admin), dipende dalla regione scelta
+// Regione/provincia dell'UTENTE stesso (non del vino) — facoltative, raccolte
+// solo per poter in futuro proporre eventi/contenuti più vicini a lui; non
+// sono mostrate ad altri utenti. Stesso meccanismo di autocomplete di
+// evento/vino, ma senza selettore Paese: si presume sempre Italia.
+let regProvinceSuggestions = [];
+let profileProvinceSuggestions = [];
+function updateRegProvinceOptions() {
+  regProvinceSuggestions = GEO_PROVINCES_ITALIA[document.getElementById('r-region')?.value] || [];
+}
+function updateProfileProvinceOptions() {
+  profileProvinceSuggestions = GEO_PROVINCES_ITALIA[document.getElementById('p-region')?.value] || [];
+}
 let eventsCache = [];       // tutti gli eventi caricati una volta, filtrati/ordinati lato client
 let showPastEvents = false; // false = in programma (default), true = passati
 let favoriteEventIds = new Set(); // id degli eventi messi tra i preferiti dall'utente corrente
@@ -4548,6 +4567,12 @@ function switchLTab(t) {
     switchRegType('person');
     regAssociationRows = [newAssociationRow(true)];
     renderAssociationRows('r');
+    updateRegProvinceOptions();
+    attachAutocomplete('r-region', () => GEO_REGIONS['Italia'] || [], sel => {
+      document.getElementById('r-region').value = sel;
+      updateRegProvinceOptions();
+    });
+    attachAutocomplete('r-province', () => regProvinceSuggestions);
   }
 }
 
@@ -4722,10 +4747,12 @@ async function doRegister() {
     // qui — il client si limita a passarlo così com'è.
     let referralCode = '';
     try { referralCode = localStorage.getItem('referralCode') || ''; } catch (e) {}
+    const regionVal = document.getElementById('r-region')?.value.trim() || '';
+    const provinceVal = document.getElementById('r-province')?.value.trim() || '';
     ({ data, error } = await sb.auth.signUp({
       email, password: pwd,
       options: {
-        data: { full_name: firstname, assoc, card, privacy_accepted: true, associations: associationsPayload, referral_code: referralCode },
+        data: { full_name: firstname, assoc, card, privacy_accepted: true, associations: associationsPayload, referral_code: referralCode, region: regionVal, province: provinceVal },
         emailRedirectTo: window.location.origin + window.location.pathname.substring(0, window.location.pathname.lastIndexOf('/') + 1) + 'confirmed.html'
       }
     }));
@@ -4840,6 +4867,8 @@ async function loadProfile(authUser) {
     delegazione:       profile?.delegazione || profile?.delegazione_custom || '',
     associations:      profile?.associations || [],
     referralCode:      profile?.referral_code || '',
+    region:            profile?.region || '',
+    province:          profile?.province || '',
     aiScanEnabled:     profile?.ai_scan_enabled || false,
     freeScansUsed:     profile?.free_scans_used || 0,
     usesStandaloneApp: profile?.uses_standalone_app ?? null,
@@ -11113,6 +11142,14 @@ function showProfileScreen() {
   document.getElementById('p-firstname').value = parts[0] || '';
   document.getElementById('p-lastname').value  = parts.slice(1).join(' ') || '';
   document.getElementById('p-email').value  = u.email || '';
+  document.getElementById('p-region').value = u.region || '';
+  document.getElementById('p-province').value = u.province || '';
+  updateProfileProvinceOptions();
+  attachAutocomplete('p-region', () => GEO_REGIONS['Italia'] || [], sel => {
+    document.getElementById('p-region').value = sel;
+    updateProfileProvinceOptions();
+  });
+  attachAutocomplete('p-province', () => profileProvinceSuggestions);
   document.getElementById('p-pwd-old').value = '';
   document.getElementById('p-pwd-new').value = '';
   document.getElementById('p-pwd-confirm').value = '';
@@ -12714,12 +12751,16 @@ async function saveProfile() {
   const associationsPayload = profileAssociationRows
     .filter(r => r.assoc)
     .map(r => ({ assoc: r.assoc, card: (r.card || '').trim(), delegazione: r.delegazione || '', fisarMethod: r.fisarMethod || 'punteggio', primary: r === primaryRow }));
+  const regionVal = document.getElementById('p-region')?.value.trim() || '';
+  const provinceVal = document.getElementById('p-province')?.value.trim() || '';
   const { error: profErr } = await sb.from('profiles').upsert({
     id:                 currentUser.id,
     full_name:          fullName,
     assoc:              assocVal,
     card:               cardVal,
     delegazione:        delegazioneVal,
+    region:             regionVal,
+    province:           provinceVal,
     avatar_base64:      pendingAvatarBase64 !== null ? pendingAvatarBase64 : (currentUser.avatarBase64 || null),
     is_public:          document.getElementById('p-is-public')?.checked || false,
     fisar_method:       primaryRow.fisarMethod || 'punteggio',
@@ -12733,6 +12774,8 @@ async function saveProfile() {
   currentUser.assoc             = assocVal;
   currentUser.card              = cardVal;
   currentUser.delegazione       = delegazioneVal;
+  currentUser.region            = regionVal;
+  currentUser.province          = provinceVal;
   currentUser.associations      = associationsPayload;
   if (pendingAvatarBase64 !== null) currentUser.avatarBase64 = pendingAvatarBase64;
   currentUser.isPublic = document.getElementById('p-is-public')?.checked || false;
