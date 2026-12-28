@@ -70,6 +70,11 @@
     background: rgba(0,0,0,.12); border-radius: 10px; padding: 10px 12px;
   }
 
+  .demo-video {
+    width: 100%; max-width: 260px; display: block; margin: 0 auto 1.25rem;
+    border-radius: 18px; box-shadow: 0 8px 28px rgba(0,0,0,.35);
+  }
+
   .back-wrap { text-align: center; margin-top: 2.5rem; }
   a.back { font-size: 12.5px; color: #F8F5F1; text-decoration: underline; }
 
@@ -99,6 +104,7 @@
 
   <!-- IOS -->
   <div class="panel active" id="panel-ios">
+    <video class="demo-video" src="assets/installa-iphone.mp4" autoplay loop muted playsinline></video>
     <div class="step">
       <div class="step-icon">
         <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 16V4"/><path d="M8 8l4-4 4 4"/><rect x="4" y="12" width="16" height="8" rx="2"/></svg>
@@ -118,6 +124,7 @@
 
   <!-- ANDROID -->
   <div class="panel" id="panel-android">
+    <video class="demo-video" src="assets/installa-android.mp4" autoplay loop muted playsinline></video>
     <div class="step">
       <div class="step-icon"><i class="ti ti-brand-chrome" style="font-size:20px"></i></div>
       <div class="step-text">Apri <b>www.enoscrigno.it</b> in <b>Chrome</b>. Se vedi comparire un banner con scritto <b>"Installa"</b>, tocca direttamente quello e salta al passo 3.</div>
@@ -170,6 +177,16 @@
     document.getElementById('tab-' + name).classList.add('active');
     document.getElementById('panel-' + name).classList.add('active');
   }
+
+  // Apre direttamente la scheda del device con cui si sta visitando la
+  // pagina — chi arriva dal banner di installazione nell'app vede subito
+  // le istruzioni (e il video) giuste per il proprio telefono, senza dover
+  // cercare la scheda corretta a mano.
+  (function () {
+    const ua = navigator.userAgent || '';
+    if (/android/i.test(ua)) showTab('android');
+    else if (/iphone|ipad|ipod/i.test(ua) && !window.MSStream) showTab('ios');
+  })();
 </script>
 </body>
 </html>
