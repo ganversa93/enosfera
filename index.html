@@ -611,6 +611,18 @@
     .referral-home-banner span { display: block; font-size: 11.5px; color: rgba(255,255,255,.8); margin-top: 2px; }
     .referral-home-banner i.ti-chevron-right { font-size: 18px; color: rgba(255,255,255,.7); flex-shrink: 0; }
 
+    .geo-prompt-banner {
+      display: flex; align-items: flex-start; gap: 12px; margin-top: 14px;
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 16px; padding: 14px 16px; position: relative;
+    }
+    .geo-prompt-banner i.ti-map-pin { font-size: 22px; color: var(--wine); flex-shrink: 0; margin-top: 2px; }
+    .geo-prompt-banner b { display: block; font-family: 'Inter', sans-serif; font-size: 13.5px; font-weight: 600; color: var(--ink); }
+    .geo-prompt-banner > div > span { display: block; font-size: 11.5px; color: var(--muted); margin-top: 2px; line-height: 1.4; }
+    .geo-prompt-actions { display: flex; gap: 16px; margin-top: 8px; }
+    .geo-prompt-actions a { font-size: 12px; font-weight: 600; color: var(--wine); text-decoration: underline; }
+    .geo-prompt-close { position: absolute; top: 10px; right: 12px; font-size: 16px; color: var(--muted); cursor: pointer; line-height: 1; }
+
     /* ── MENU SEZIONI (dropdown richiamabile da ogni schermata) ── */
     .nav-menu-overlay {
       display: none; position: fixed; inset: 0; z-index: 90; background: transparent;
@@ -1589,6 +1601,18 @@
         <span>Per ogni amico che si registra guadagni scansioni omaggio del mese</span>
       </div>
       <i class="ti ti-chevron-right"></i>
+    </div>
+    <div class="geo-prompt-banner" id="geo-prompt-banner" style="display:none">
+      <i class="ti ti-map-pin"></i>
+      <div style="flex:1">
+        <b>Aiutaci a mostrarti contenuti più vicini a te</b>
+        <span>Regione e provincia, usate solo per eventi e contenuti locali in futuro — non vengono mai mostrate ad altri utenti.</span>
+        <div class="geo-prompt-actions">
+          <a href="#" onclick="requestGeoLocation();return false;">Usa la mia posizione</a>
+          <a href="#" onclick="dismissGeoPrompt();showProfileScreen();return false;">Inserisci a mano</a>
+        </div>
+      </div>
+      <span class="geo-prompt-close" onclick="dismissGeoPrompt()" title="Chiudi">×</span>
     </div>
   </div>
 
@@ -7449,6 +7473,7 @@ async function initApp() {
   loadWineriesCache();
   loadEventOptionLists();
   loadDonationLink();
+  refreshGeoPromptBanner();
   trackStandaloneUsage();
   // Carica vini dal DB
   showLoadingOverlay(true);
@@ -8607,6 +8632,81 @@ async function loadDonationLink() {
   if (!btn) return;
   if (data?.value) { btn.href = data.value; btn.style.display = ''; }
   else btn.style.display = 'none';
+}
+
+// Banner home "rileva la mia posizione": mostrato solo a chi non ha ancora
+// regione/provincia nel profilo e non l'ha già chiuso/gestito in questo
+// browser. Usa la Geolocation API del browser (richiede sempre un permesso
+// esplicito, mai automatico) + una reverse-geocoding gratuita (Nominatim/
+// OpenStreetMap) per trasformare lat/lng in "Veneto"/"Verona" — le
+// coordinate esatte non vengono mai salvate, solo regione e provincia.
+function geoPromptDismissKey() {
+  return currentUser?.id ? `geoPromptDismissed_${currentUser.id}` : null;
+}
+function refreshGeoPromptBanner() {
+  const banner = document.getElementById('geo-prompt-banner');
+  if (!banner) return;
+  const key = geoPromptDismissKey();
+  let dismissed = false;
+  try { dismissed = key && localStorage.getItem(key) === '1'; } catch (e) {}
+  const hasLocation = !!(currentUser?.region || currentUser?.province);
+  banner.style.display = (!hasLocation && !dismissed) ? 'flex' : 'none';
+}
+function dismissGeoPrompt() {
+  const key = geoPromptDismissKey();
+  try { if (key) localStorage.setItem(key, '1'); } catch (e) {}
+  refreshGeoPromptBanner();
+}
+// Rimuove prefissi tipo "Provincia di "/accenti/maiuscole per confrontare il
+// nome restituito da Nominatim con le nostre liste fisse (GEO_REGIONS,
+// GEO_PROVINCES_ITALIA), che possono differire leggermente nella forma.
+function normalizeGeoName(s) {
+  return (s || '')
+    .normalize('NFD').replace(/[\u0300-\u036f]/g, '')
+    .replace(/^(provincia di|città metropolitana di|libero consorzio comunale di)\s+/i, '')
+    .toLowerCase().trim();
+}
+function matchGeoName(candidate, list) {
+  if (!candidate) return '';
+  const norm = normalizeGeoName(candidate);
+  return list.find(x => normalizeGeoName(x) === norm)
+      || list.find(x => norm.includes(normalizeGeoName(x)) || normalizeGeoName(x).includes(norm))
+      || '';
+}
+async function saveGeoRegionProvince(region, province) {
+  const { error } = await sb.from('profiles').update({ region, province }).eq('id', currentUser.id);
+  if (error) { console.error('saveGeoRegionProvince error:', error); return false; }
+  currentUser.region = region;
+  currentUser.province = province;
+  return true;
+}
+function requestGeoLocation() {
+  if (!navigator.geolocation) { toast('Il tuo browser non supporta la geolocalizzazione'); return; }
+  toast('Rilevamento posizione…');
+  navigator.geolocation.getCurrentPosition(async pos => {
+    try {
+      const { latitude, longitude } = pos.coords;
+      const resp = await fetch(`https://nominatim.openstreetmap.org/reverse?format=jsonv2&lat=${latitude}&lon=${longitude}&zoom=10&addressdetails=1`, { headers: { 'Accept-Language': 'it' } });
+      if (!resp.ok) throw new Error('reverse geocoding non disponibile');
+      const data = await resp.json();
+      const addr = data?.address || {};
+      const region = matchGeoName(addr.state, GEO_REGIONS['Italia'] || []);
+      if (!region) { toast('Non siamo riusciti a riconoscere la tua regione — inseriscila a mano dal profilo'); return; }
+      const provinceCandidate = addr.county || addr.state_district || addr.province || '';
+      const province = matchGeoName(provinceCandidate, GEO_PROVINCES_ITALIA[region] || []);
+      const ok = await saveGeoRegionProvince(region, province);
+      if (!ok) { toast('Errore nel salvare la posizione — riprova dal profilo'); return; }
+      toast(`✓ Posizione salvata: ${province ? province + ', ' : ''}${region}`);
+      dismissGeoPrompt();
+    } catch (e) {
+      console.error('requestGeoLocation error:', e);
+      toast('Errore nel rilevare la posizione — puoi inserirla a mano dal profilo');
+    }
+  }, err => {
+    console.warn('geolocation error', err);
+    toast('Permesso negato o posizione non disponibile — puoi inserirla a mano dal profilo');
+    dismissGeoPrompt();
+  }, { timeout: 10000, maximumAge: 300000 });
 }
 
 // Markup della card "Invita un amico", condiviso fra la sezione fissa nel
@@ -12776,6 +12876,7 @@ async function saveProfile() {
   currentUser.delegazione       = delegazioneVal;
   currentUser.region            = regionVal;
   currentUser.province          = provinceVal;
+  refreshGeoPromptBanner();
   currentUser.associations      = associationsPayload;
   if (pendingAvatarBase64 !== null) currentUser.avatarBase64 = pendingAvatarBase64;
   currentUser.isPublic = document.getElementById('p-is-public')?.checked || false;
@@ -13126,7 +13227,7 @@ Object.assign(window, {
   adjustQty, calcAIS, calcFISAR, cancelForm, closeNavMenu, deleteWine, doLogin, doLogout, doRegister, doGoogleAuth,
   showForgotPasswordForm, doForgotPassword,
   startTastingWizard, exitWizardMode, wizardBack, wizardNext,
-  editWine, duplicateWine, exportCSV, exportInventory, exportJSON, exportTasting, inviteToShareCellar, onAdvCountryChange, previewAvatar, previewImg, openImagePicker, copyReferralLink, sendReferralInviteEmail, openReferralOverlay, closeReferralOverlay,
+  editWine, duplicateWine, exportCSV, exportInventory, exportJSON, exportTasting, inviteToShareCellar, onAdvCountryChange, previewAvatar, previewImg, openImagePicker, copyReferralLink, sendReferralInviteEmail, openReferralOverlay, closeReferralOverlay, requestGeoLocation, dismissGeoPrompt,
   removeCellarShareMember, removeGrapeTag, renderGrid, resendConfirmation, resendConfirmationFromProfile, resetAdvFilters, respondCellarShareInvite, respondFollowRequest, saveProfile, saveWine,
   goBackFromProfile, searchUsersToShareCellar, switchCellarOwner,
   scanBothLabels, searchNetworkUsers, sendFollowRequest, setFilter, setQtyFilter, showAdd, showComingSoon, showDetail,
