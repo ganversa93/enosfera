@@ -5863,7 +5863,7 @@ function renderWineryBody(w, wines, catalog, manage) {
       <div class="winery-wine-row" onclick="showDetail('${x.id}')">
         ${x.front_img ? `<img src="${x.front_img}" alt="">` : `<div class="winery-wine-noimg"><i class="ti ti-bottle"></i></div>`}
         <div style="flex:1;min-width:0">
-          <div style="font-size:13px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${x.name}</div>
+          <div style="font-size:13px;color:var(--ink);white-space:nowrap;overflow:hidden;text-overflow:ellipsis">${escapeAttr(x.name)}</div>
           <div style="font-size:11px;color:var(--muted)">${[x.type, x.vintage].filter(Boolean).join(' · ') || '—'}</div>
         </div>
         ${x.score ? `<div style="font-size:13px;color:var(--gold)">${x.score}</div>` : ''}
@@ -5874,10 +5874,10 @@ function renderWineryBody(w, wines, catalog, manage) {
     ? catalog.map(c => `
       <div class="winery-catalog-row">
         <div style="flex:1;min-width:0">
-          <div style="font-size:13px;color:var(--ink)">${c.name}</div>
-          ${c.grapes ? `<div style="font-size:11px;color:var(--muted)">${c.grapes}</div>` : ''}
+          <div style="font-size:13px;color:var(--ink)">${escapeAttr(c.name)}</div>
+          ${c.grapes ? `<div style="font-size:11px;color:var(--muted)">${escapeAttr(c.grapes)}</div>` : ''}
         </div>
-        ${c.link ? `<a href="${c.link}" target="_blank" rel="noopener" class="winery-link" style="text-decoration:none" title="Apri il link"><i class="ti ti-external-link"></i></a>` : ''}
+        ${c.link ? `<a href="${escapeAttr(c.link)}" target="_blank" rel="noopener" class="winery-link" style="text-decoration:none" title="Apri il link"><i class="ti ti-external-link"></i></a>` : ''}
         ${editMode ? `<span class="edit-btn" onclick="editWineryCatalogWine('${c.id}')" title="Modifica"><i class="ti ti-edit"></i></span>` : ''}
         ${editMode ? `<span class="rm-btn" onclick="removeWineryCatalogWine('${c.id}')">×</span>` : ''}
       </div>`).join('')
@@ -5939,12 +5939,12 @@ function renderWineryBody(w, wines, catalog, manage) {
     <div class="winery-hero">
       ${w.logo_url ? `<img src="${w.logo_url}" class="winery-logo" alt="">` : `<div class="winery-logo winery-logo-ph"><i class="ti ti-building-warehouse"></i></div>`}
       <div>
-        <div class="winery-name">${w.name}</div>
-        ${(w.country || w.region || w.province) ? `<div style="font-size:12.5px;color:var(--muted)"><i class="ti ti-map-pin" style="font-size:12px"></i> ${[w.country, w.region, w.province].filter(Boolean).join(', ')}</div>` : ''}
-        ${w.website ? `<a href="${w.website}" target="_blank" rel="noopener" style="font-size:12.5px;color:var(--wine)"><i class="ti ti-world" style="font-size:12px"></i> ${w.website.replace(/^https?:\/\//,'')}</a>` : ''}
+        <div class="winery-name">${escapeAttr(w.name)}</div>
+        ${(w.country || w.region || w.province) ? `<div style="font-size:12.5px;color:var(--muted)"><i class="ti ti-map-pin" style="font-size:12px"></i> ${escapeAttr([w.country, w.region, w.province].filter(Boolean).join(', '))}</div>` : ''}
+        ${w.website ? `<a href="${escapeAttr(w.website)}" target="_blank" rel="noopener" style="font-size:12.5px;color:var(--wine)"><i class="ti ti-world" style="font-size:12px"></i> ${escapeAttr(w.website.replace(/^https?:\/\//,''))}</a>` : ''}
       </div>
     </div>
-    ${w.description ? `<p style="font-size:13px;color:var(--ink);line-height:1.6;margin-top:1rem">${w.description}</p>` : (!editMode ? `<p style="font-size:12.5px;color:var(--muted);margin-top:1rem">Non ci sono ancora informazioni su questa cantina.</p>` : '')}
+    ${w.description ? `<p style="font-size:13px;color:var(--ink);line-height:1.6;margin-top:1rem">${escapeAttr(w.description)}</p>` : (!editMode ? `<p style="font-size:12.5px;color:var(--muted);margin-top:1rem">Non ci sono ancora informazioni su questa cantina.</p>` : '')}
     ${catalogSection}
     <div class="fsec" style="margin-top:1.25rem">
       <div class="stitle"><i class="ti ti-bottle"></i>Vini degli utenti di questa cantina</div>
