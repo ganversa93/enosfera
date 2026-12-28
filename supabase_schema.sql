@@ -3904,3 +3904,23 @@ $$;
 drop policy if exists "scan_limits: utenti autenticati leggono i limiti" on public.scan_limits;
 create policy "scan_limits: utenti autenticati leggono i limiti"
   on public.scan_limits for select to authenticated using (true);
+
+-- ════════════════════════════════════════════════════════════════
+-- 2026-12-29 — Invito via email (oltre al link da copiare): la Edge
+-- Function send-referral-invite manda l'email all'amico e si appoggia
+-- a questa tabella solo per il rate-limit (max N inviti ogni 24 ore
+-- per utente, contro un uso come relay email verso indirizzi
+-- arbitrari) — non assegna alcun premio: il bonus scatta solo alla
+-- registrazione effettiva dell'amico, gestita da handle_new_user()
+-- come già per il link copiato a mano.
+-- ════════════════════════════════════════════════════════════════
+create table if not exists public.referral_invite_sends (
+  id bigint generated always as identity primary key,
+  user_id uuid not null references public.profiles(id) on delete cascade,
+  friend_email text not null,
+  sent_at timestamptz not null default now()
+);
+alter table public.referral_invite_sends enable row level security;
+create index if not exists referral_invite_sends_user_sent_idx on public.referral_invite_sends(user_id, sent_at);
+-- Nessuna policy per i client: solo send-referral-invite (service role)
+-- legge/scrive qui, per il conteggio del rate-limit.
