@@ -2375,6 +2375,7 @@
     </div>
     <button class="btn primary btn-add-wine" id="btn-add-wine" onclick="showAdd()"><i class="ti ti-plus"></i>Aggiungi vino</button>
     <div class="wine-grid" id="wine-grid"></div>
+    <div id="wine-grid-sentinel" style="height:1px"></div>
     <div class="empty" id="empty-state" style="display:none">
       <i class="ti ti-bottle" aria-hidden="true"></i>
       <p>La tua cantina è vuota.<br>Aggiungi il primo vino!</p>
@@ -4451,6 +4452,7 @@ import {
   SPAIN_DO, GRAPE_VARIETIES, DELEGAZIONI, AGING_CLASS_YEARS
 } from './data-geo.js';
 import { aisScoreFromRatings, fisarScoreFromValues, onavScoreFromValues } from './lib/scoring.mjs';
+import { mapWineRow, nextGridBatch } from './lib/wines.mjs';
 
 const SUPABASE_URL      = 'https://xvtbsanxvkshqyeqordp.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inh2dGJzYW54dmtzaHF5ZXFvcmRwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODUxMjY0MjIsImV4cCI6MjEwMDcwMjQyMn0._4YKqsrpBPeCKhFxmCJcIWvep0780H985hCPpWJw-Lg';
@@ -5188,40 +5190,56 @@ async function loadOwnerCellarPositionLabels() {
   }
 }
 
+// Le schede di degustazione (fino a 6 payload JSON per vino: ais_params,
+// fisar_params, fisar_desc_params, ais_desc_params, onav_params,
+// fis_params, più le note testuali di ciascuna) sono il grosso del peso
+// di ogni riga — e servono solo quando si apre QUEL vino, mai per la
+// lista/statistiche/mappa/filtri. loadWines() scarica quindi solo i
+// campi "leggeri" per tutta la cantina; i campi "pesanti" arrivano al
+// volo, una riga alla volta, via ensureWineHeavyLoaded() quando serve
+// davvero (vedi showDetail/editWine). Tutti i campi usati da
+// stats-bar/filtri avanzati/mappa cantina/evidenze sono leggeri, quindi
+// quelle schermate restano invariate: continuano a leggere myWines().
+const HEAVY_WINE_COLUMNS = 'ais_params, olf_note, gust_note, fisar_params, fp_note, fisar_desc_params, ais_desc_params, onav_params, onv_note, fis_params, notes';
+const LIGHT_WINE_COLUMNS = 'id, user_id, name, producer, vintage, type, doc, grapes, region, province, visibility, country, abv, format, price, qty, date, shop, shop_category, drink, tasting_date, tasting_place, pairing, deg_schema, ais_score, fisar_score, score, onav_score, tags, front_img, back_img, cellar_positions, winery_id, created_at, updated_at';
+
+// mapWineRow() vive in lib/wines.mjs (importato sopra): stesso motivo
+// di aisScoreFromRatings/fisarScoreFromValues in lib/scoring.mjs, una
+// trasformazione pura senza DOM è testabile con node --test.
+
+function wineCacheKey() { return 'enoscrigno_cache_wines_' + currentCellarOwnerId; }
+
 async function loadWines() {
-  const CACHE_KEY = 'enoscrigno_cache_wines_' + currentCellarOwnerId;
+  const CACHE_KEY = wineCacheKey();
   try {
     const { data, error } = await sb
       .from('wines')
-      .select('*')
+      .select(LIGHT_WINE_COLUMNS)
       .eq('user_id', currentCellarOwnerId)
       .order('created_at', { ascending: false });
     if (error) throw error;
-    // Deserializza i campi JSON
-    const wines = (data || []).map(row => ({
-      ...row,
-      aisParams:   row.ais_params,
-      fisarParams: row.fisar_params,
-      fisarDescParams: row.fisar_desc_params,
-      aisDescParams: row.ais_desc_params,
-      aisScore:    row.ais_score,
-      fisarScore:  row.fisar_score,
-      onavParams:  row.onav_params,
-      onavScore:   row.onav_score,
-      onvNote:     row.onv_note,
-      fisDescParams: row.fis_params,
-      olfNote:     row.olf_note,
-      gustNote:    row.gust_note,
-      fpNote:      row.fp_note,
-      degSchema:   row.deg_schema,
-      tastingDate:  row.tasting_date,
-      tastingPlace: row.tasting_place,
-      shopCategory: row.shop_category,
-      frontImg:    row.front_img,
-      backImg:     row.back_img,
-      cellarPositions: row.cellar_positions || [],
-      wineryId:    row.winery_id || null,
-    }));
+    const wines = (data || []).map(mapWineRow);
+    // Un vino già aperto in una sessione precedente ha le schede di
+    // degustazione salvate nell'istantanea locale (vedi
+    // ensureWineHeavyLoaded): le si riusa subito, invece di
+    // ri-scaricarle appena si riapre lo stesso vino.
+    try {
+      const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || '[]');
+      const heavyById = new Map(cached.filter(c => c._heavyLoaded).map(c => [c.id, c]));
+      wines.forEach(w => {
+        const prev = heavyById.get(w.id);
+        if (prev) {
+          Object.assign(w, mapWineRow({
+            ais_params: prev.aisParams, olf_note: prev.olfNote, gust_note: prev.gustNote,
+            fisar_params: prev.fisarParams, fp_note: prev.fpNote,
+            fisar_desc_params: prev.fisarDescParams, ais_desc_params: prev.aisDescParams,
+            onav_params: prev.onavParams, onv_note: prev.onvNote,
+            fis_params: prev.fisDescParams, notes: prev.notes,
+          }));
+          w._heavyLoaded = true;
+        }
+      });
+    } catch {}
     // Salva un'istantanea locale, usata come riserva se manca la connessione
     try { localStorage.setItem(CACHE_KEY, JSON.stringify(wines)); } catch {}
     return wines;
@@ -5232,6 +5250,51 @@ async function loadWines() {
       const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || '[]');
       return cached;
     } catch { return []; }
+  }
+}
+
+// Scarica le schede di degustazione del singolo vino (vedi
+// HEAVY_WINE_COLUMNS) solo quando servono davvero — apertura scheda,
+// modifica, duplicazione — e le fonde nell'oggetto già in winesCache
+// (stessa identità, così tutti gli altri riferimenti lo vedono
+// aggiornato), aggiornando anche l'istantanea offline per la prossima
+// volta. Se il vino è ancora in coda offline (_pending) è già completo
+// per costruzione (arriva dal form, non da una select parziale).
+async function ensureWineHeavyLoaded(id) {
+  const w = myWines().find(x => x.id === id);
+  if (!w || w._pending || w._heavyLoaded) return w;
+  try {
+    const { data, error } = await sb.from('wines').select(HEAVY_WINE_COLUMNS).eq('id', id).single();
+    if (error) throw error;
+    Object.assign(w, mapWineRow(data), { _heavyLoaded: true });
+    try {
+      const CACHE_KEY = wineCacheKey();
+      const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || '[]');
+      const idx = cached.findIndex(c => c.id === id);
+      if (idx >= 0) { cached[idx] = { ...cached[idx], ...w }; localStorage.setItem(CACHE_KEY, JSON.stringify(cached)); }
+    } catch {}
+  } catch (err) {
+    console.warn('ensureWineHeavyLoaded: impossibile caricare la scheda di degustazione', err);
+  }
+  return w;
+}
+
+// Per l'export (CSV/JSON/HTML schede): serve davvero tutta la cantina
+// con tutti i campi, non solo quelli leggeri — è un'azione esplicita e
+// occasionale, non il caricamento di default, quindi il costo pieno è
+// accettabile qui.
+async function loadAllWinesFull() {
+  try {
+    const { data, error } = await sb
+      .from('wines')
+      .select('*')
+      .eq('user_id', currentCellarOwnerId)
+      .order('created_at', { ascending: false });
+    if (error) throw error;
+    return (data || []).map(mapWineRow);
+  } catch (err) {
+    console.warn('loadAllWinesFull: rete non disponibile, uso i dati leggeri già in cache', err);
+    return myWines();
   }
 }
 
@@ -7970,11 +8033,19 @@ function renderGrid() {
     return true;
   });
   const sorted = sortWineList(list, sortField, sortDir);
-  const g = document.getElementById('wine-grid');
   const e = document.getElementById('empty-state');
-  if (!sorted.length) { g.innerHTML = ''; e.style.display = 'block'; return; }
+  gridSortedList = sorted;
+  gridRenderedCount = 0;
+  const g = document.getElementById('wine-grid');
+  if (!sorted.length) { g.innerHTML = ''; e.style.display = 'block'; stopGridInfiniteScroll(); return; }
   e.style.display = 'none';
-  g.innerHTML = sorted.map(w => `
+  g.innerHTML = '';
+  appendGridBatch();
+  setupGridInfiniteScroll();
+}
+
+function wineCardHtml(w) {
+  return `
     <div class="wcard" onclick="showDetail('${w.id}')">
       <div class="wimg">${w.frontImg ? `<img src="${w.frontImg}" alt="${escapeAttr(w.name)}" loading="lazy">` : '<div class="ph"><i class="ti ti-bottle" aria-hidden="true"></i></div>'}${wineQtyBadge(w)}${w.type ? `<span class="wbadge ${wineTypeBadgeClass(w.type)}">${escapeAttr(w.type)}</span>` : ''}${(w.qty ?? 1) > 0 ? `<button class="wtasting-btn" onclick="event.stopPropagation();startTastingWizard('${w.id}')" title="Degustazione guidata"><i class="ti ti-clipboard-list"></i></button>` : ''}</div>
       <div class="winfo">
@@ -7984,7 +8055,43 @@ function renderGrid() {
         ${w.drink ? `<div style="font-size:11px;color:var(--muted);margin-top:1px"><i class="ti ti-calendar-event" style="font-size:11px;vertical-align:-1px;margin-right:2px"></i>${escapeAttr(w.drink)}</div>` : ''}
         <div class="wmeta"><span style="display:flex;align-items:center;gap:4px">${degSchemaTag(w)}<span class="stars">${starString(w.score)}</span></span><span class="wscore">${w.score || '—'}/100</span></div>
       </div>
-    </div>`).join('');
+    </div>`;
+}
+
+// Infinite scroll "visivo": i dati sono già tutti in memoria (myWines()
+// è leggero, vedi loadWines), qui si limita solo quante card finiscono
+// nel DOM in una volta — su cantine grandi evita di costruire centinaia
+// di nodi che l'utente non vedrà mai. Un sentinel sotto la griglia,
+// osservato con IntersectionObserver, aggiunge il blocco successivo
+// quando si avvicina allo scroll.
+const GRID_BATCH_SIZE = 30;
+let gridSortedList = [];
+let gridRenderedCount = 0;
+let gridObserver = null;
+
+function appendGridBatch() {
+  const g = document.getElementById('wine-grid');
+  if (!g) return;
+  const next = nextGridBatch(gridSortedList, gridRenderedCount, GRID_BATCH_SIZE);
+  if (!next.length) return;
+  g.insertAdjacentHTML('beforeend', next.map(wineCardHtml).join(''));
+  gridRenderedCount += next.length;
+}
+
+function setupGridInfiniteScroll() {
+  const sentinel = document.getElementById('wine-grid-sentinel');
+  if (!sentinel) return;
+  if (!gridObserver) {
+    gridObserver = new IntersectionObserver(entries => {
+      if (entries[0].isIntersecting && gridRenderedCount < gridSortedList.length) appendGridBatch();
+    }, { rootMargin: '600px' });
+  }
+  gridObserver.disconnect();
+  if (gridRenderedCount < gridSortedList.length) gridObserver.observe(sentinel);
+}
+
+function stopGridInfiniteScroll() {
+  gridObserver?.disconnect();
 }
 
 /* ── ADD FORM ── */
@@ -9329,9 +9436,10 @@ function renderFisDegCard(w, showScore) {
 }
 
 /* ── DETAIL ── */
-function showDetail(id) {
+async function showDetail(id) {
   currentDetailId = id;
-  const w = myWines().find(x => x.id === id); if (!w) return;
+  const w = await ensureWineHeavyLoaded(id); if (!w) return;
+  if (currentDetailId !== id) return; // nel frattempo si è aperto un altro vino
   const chips = [w.type, w.region, w.province ? 'Prov. ' + w.province : null, w.country, w.grapes, w.abv ? w.abv + '% alc.' : null].filter(Boolean);
   const st = s => { const n = Math.round((s || 80) / 20); return '★'.repeat(n) + '☆'.repeat(5 - n); };
 
@@ -9529,8 +9637,8 @@ async function deleteWine() {
   showScreen('screen-list');
 }
 
-function editWine() {
-  const w = myWines().find(x => x.id === currentDetailId); if (!w) return;
+async function editWine() {
+  const w = await ensureWineHeavyLoaded(currentDetailId); if (!w) return;
   exitWizardMode(); // in caso si arrivi qui da una degustazione guidata non conclusa
   openAllSections(); // in modifica mostra subito tutte le sezioni con i dati esistenti
   // Ogni scheda già compilata in precedenza (non solo quella primaria) va
@@ -9667,8 +9775,8 @@ function editWine() {
 // successivo fa quindi un inserimento invece di un aggiornamento, lasciando
 // il vino di partenza intatto. Comodo per chi compra una nuova annata di un
 // vino già in cantina — basta aggiornare annata/quantità/prezzo e salvare.
-function duplicateWine() {
-  editWine();
+async function duplicateWine() {
+  await editWine();
   document.getElementById('f-edit-id').value = '';
   document.getElementById('form-title').textContent = 'Nuovo vino (duplicato)';
   document.getElementById('form-save-label').textContent = 'Salva in cantina';
@@ -9743,10 +9851,10 @@ function currentWizardSteps() {
   return WIZARD_STEPS[activeDeg] || WIZARD_STEPS.free;
 }
 
-function startTastingWizard(id) {
+async function startTastingWizard(id) {
   const w = myWines().find(x => x.id === id); if (!w) return;
   currentDetailId = id;
-  editWine();
+  await editWine();
   // La degustazione guidata è il "processo di valutazione" vero e proprio:
   // se il vino non aveva ancora una data di degustazione la impostiamo a
   // oggi di default — resta comunque un campo normale, modificabile poi
@@ -12910,8 +13018,8 @@ function dl(filename, content, type) {
   a.download = filename; a.click();
   setTimeout(() => URL.revokeObjectURL(a.href), 1000);
 }
-function exportCSV() {
-  const w = myWines();
+async function exportCSV() {
+  const w = await loadAllWinesFull();
   const hdr = 'Nome,Produttore,Annata,Tipo,DOC,Vitigni,Regione,Provincia,Paese,Gradazione,Formato,Prezzo,Bottiglie,Data acquisto,Categoria acquisto,Luogo,Da bere,Abbinamento,Schema degustazione,Punteggio,Note';
   const rows = w.map(x => [x.name,x.producer,x.vintage||'',x.type,x.doc,x.grapes,x.region,x.province||'',x.country,x.abv||'',x.format,x.price||'',x.qty,x.date,x.shopCategory||'',x.shop,x.drink,'"'+(x.pairing||'').replace(/"/g,"''")+'"',x.degSchema||'',x.score||'','"'+(x.notes||x.olfNote||'').replace(/"/g,"''")+'"'].join(','));
   dl('cantina_' + currentUser.name.replace(/\s/g,'_') + '.csv', [hdr, ...rows].join('\n'), 'text/csv');
@@ -13071,13 +13179,13 @@ async function handleImportFile(input) {
   }
 }
 
-function exportJSON() {
-  const data = { user: { name: currentUser.name, assoc: currentUser.assoc, card: currentUser.card }, exportDate: new Date().toISOString(), wines: myWines() };
+async function exportJSON() {
+  const data = { user: { name: currentUser.name, assoc: currentUser.assoc, card: currentUser.card }, exportDate: new Date().toISOString(), wines: await loadAllWinesFull() };
   dl('cantina_backup_' + new Date().toISOString().split('T')[0] + '.json', JSON.stringify(data, null, 2), 'application/json');
   showExportMsg('✓ Backup JSON salvato');
 }
-function exportTasting() {
-  const w = myWines().filter(x => x.degSchema !== 'free');
+async function exportTasting() {
+  const w = (await loadAllWinesFull()).filter(x => x.degSchema !== 'free');
   if (!w.length) { showExportMsg('Nessuna scheda di degustazione trovata'); return; }
   let html = `<!DOCTYPE html><html lang="it"><head><meta charset="utf-8"><title>Schede degustazione — ${escapeAttr(currentUser.name)}</title><style>body{font-family:Georgia,serif;max-width:720px;margin:auto;padding:2.5rem;color:#1A1410}h1{color:#6B1E2E;font-size:1.5rem}h2{font-size:1.1rem;color:#1A3A6B;margin:.5rem 0 .25rem}p{font-size:.85rem;line-height:1.7;margin:.25rem 0}.chip{display:inline-block;background:#F5ECE8;color:#6B1E2E;font-size:.75rem;padding:2px 8px;border-radius:10px;margin-right:4px}.bar{height:5px;background:#eee;border-radius:3px;margin:3px 0}.fill{height:100%;border-radius:3px}.fill.ais{background:#1A3A6B}.fill.fisar{background:#1A5C3A}.score{font-size:2rem;color:#6B1E2E;font-weight:bold}.meta{font-size:.75rem;color:#888}.divider{border:none;border-top:1px solid #ddd;margin:2rem 0}@media print{.divider{page-break-before:always}}</style></head><body>`;
   html += `<h1>Schede di degustazione</h1><p class="meta">${escapeAttr(currentUser.name)} · ${escapeAttr(currentUser.assoc || 'Appassionato')} ${currentUser.card ? '· ' + escapeAttr(currentUser.card) : ''} · ${new Date().toLocaleDateString('it-IT')}</p>`;
