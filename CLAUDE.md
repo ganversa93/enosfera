@@ -4,11 +4,19 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 
 ## What this is
 
-Enoscrigno is a wine-cellar / tasting-diary webapp for sommeliers and enthusiasts (AIS/FISAR tasting methods, AI label scanning, multi-user with cellar sharing). It is a **single static HTML file** (`index.html`, ~4100 lines) backed by **Supabase** (Postgres + Auth + Storage + Edge Functions). There is no build step, no bundler, no package manager, and no test suite.
+Enoscrigno is a wine-cellar / tasting-diary webapp for sommeliers and enthusiasts (AIS/FISAR tasting methods, AI label scanning, multi-user with cellar sharing). It is a **single static HTML file** (`index.html`, ~4100 lines) backed by **Supabase** (Postgres + Auth + Storage + Edge Functions). There is no build step, no bundler, no package manager at runtime. A small `tests/` suite exists (see Testing below), but it's dev-only tooling — the shipped app still has zero dependencies.
 
 ## Commands
 
-There is nothing to install or build. To work on the frontend, just open `index.html` in a browser (it also works offline per the service worker), or serve the directory with any static file server.
+There is nothing to install or build to run the app itself. To work on the frontend, just open `index.html` in a browser (it also works offline per the service worker), or serve the directory with any static file server.
+
+**Testing** (dev-only — `package.json`/`package-lock.json` are test tooling, never shipped to users):
+```bash
+npm install                 # once, installs @playwright/test + http-server locally
+node --test tests/*.test.mjs   # unit tests — pure logic in lib/*.mjs, no browser needed
+npx playwright test            # e2e smoke tests — spins up a local static server itself
+```
+`lib/scoring.mjs` holds the AIS/FISAR/ONAV score math extracted out of `recalcAIS()`/`calcFISAR()`/`calcONAV()` specifically so it's testable without a DOM — if you touch those scoring formulas, keep the pure logic there in sync and re-run `node --test`. The Playwright suite's most useful check isn't visual: it asserts every function referenced by an inline `onclick`/`onchange`/`oninput="..."` attribute in the page is actually reachable on `window` — functions declared inside `<script type="module">` are *not* global by default, so a new inline handler needs its function added to the `Object.assign(window, {...})` list near the end of the module script, or it silently throws at runtime instead of running (this is exactly how `calcONAV`, `updateRegProvinceOptions` and `updateProfileProvinceOptions` were found broken). There is no authenticated/Supabase-backed e2e coverage yet (no test project configured) — only what's reachable without logging in.
 
 **Deploying the frontend:** the site is published via GitHub Pages from the `main` branch (root), custom domain `www.enoscrigno.it` (see `CNAME`). Pushing to a feature branch does **not** go live — changes only reach production once merged into `main`.
 
