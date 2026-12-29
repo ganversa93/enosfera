@@ -9443,7 +9443,7 @@ function renderDetailPosChips(w) {
   if (!box) return;
   box.innerHTML = (w.cellarPositions || []).map((p, i) => `
     <span class="pos-node-row">
-      ${[p.l1, p.l2, p.l3].filter(Boolean).join(' · ')}${p.slot ? ` · slot ${p.slot}` : ''}
+      ${escapeAttr([p.l1, p.l2, p.l3].filter(Boolean).join(' · '))}${p.slot ? ` · slot ${escapeAttr(p.slot)}` : ''}
       <span class="rm-btn" onclick="removeDetailPosition(${i})">×</span>
     </span>
   `).join('');
@@ -10484,7 +10484,7 @@ function renderCellarMap() {
   }
   const sectionsHtml = nodes.map(node => {
     const occ = getSlotOccupancy(node.l1, node.l2, node.l3);
-    const pathLabel = [node.l1, node.l2, node.l3].filter(Boolean).join(' · ');
+    const pathLabel = escapeAttr([node.l1, node.l2, node.l3].filter(Boolean).join(' · '));
     const gridCols = node.cols || Math.min(node.capacity, 4);
     // Con più zone nella stessa L1 partono tutte chiuse "a tendina" — si
     // apre solo quella che serve. Con una sola zona non c'è nulla da
@@ -10647,7 +10647,7 @@ function renderWinePositionChips() {
   if (!box) return;
   box.innerHTML = selectedWinePositions.map((p, i) => `
     <span class="pos-node-row">
-      ${[p.l1, p.l2, p.l3].filter(Boolean).join(' · ')}${p.slot ? ` · slot ${p.slot}` : ''}
+      ${escapeAttr([p.l1, p.l2, p.l3].filter(Boolean).join(' · '))}${p.slot ? ` · slot ${escapeAttr(p.slot)}` : ''}
       <span class="rm-btn" onclick="removeWinePosition(${i})">×</span>
     </span>
   `).join('');
@@ -10759,7 +10759,7 @@ function renderAssocBadges(assoc, associations, fontSize, showAll) {
   const list = showAll && associations && associations.length
     ? [...new Set(associations.map(a => a.assoc).filter(Boolean))]
     : (assoc ? [assoc] : []);
-  return list.map(a => `<span class="assoc-badge badge-${a.toLowerCase()}" style="font-size:${fontSize}px">${a}</span>`).join('');
+  return list.map(a => `<span class="assoc-badge badge-${escapeAttr(a.toLowerCase())}" style="font-size:${fontSize}px">${escapeAttr(a)}</span>`).join('');
 }
 
 function newAssociationRow(primary) {
@@ -10927,7 +10927,7 @@ function renderPosNode(node, path, level) {
   return `
     <div class="pos-node" style="margin-left:${level * 14}px">
       <div class="pos-node-row" ${isL1 ? `onclick="togglePosL1Expanded('${escapeAttr(node.name)}')" style="cursor:pointer"` : ''}>
-        <span>${node.name}</span>
+        <span>${escapeAttr(node.name)}</span>
         ${isLeafNow ? `
           <input type="number" class="pos-capacity-input" style="width:48px" min="1" max="99" step="1" placeholder="R" title="Righe (facoltativo)" value="${node.rows || ''}" onclick="event.stopPropagation()" oninput="updatePosNodeLayout('${pathStr}','rows',this.value)">
           <span style="color:rgba(255,255,255,.75);font-size:12px">×</span>
@@ -11111,7 +11111,7 @@ function wizRenderAskHasChildren() {
   const frame = wizCurrentFrame();
   const childLabel = frame.level === 0 ? 'zone' : 'piani';
   document.getElementById('cellar-wizard-body').innerHTML = `
-    <p style="font-size:13px;color:var(--ink);margin-bottom:14px">"${wizCurrentNode.name}" è divisa in ${childLabel} distinti, o le bottiglie stanno direttamente qui?</p>
+    <p style="font-size:13px;color:var(--ink);margin-bottom:14px">"${escapeAttr(wizCurrentNode.name)}" è divisa in ${childLabel} distinti, o le bottiglie stanno direttamente qui?</p>
     <div class="public-prompt-actions">
       <button class="btn primary" onclick="wizAnswerHasChildren(true)"><i class="ti ti-sitemap"></i>È divisa in ${childLabel}</button>
       <button class="btn sm" onclick="wizAnswerHasChildren(false)">Le bottiglie stanno qui</button>
@@ -11143,7 +11143,7 @@ function wizAnswerHasChildren(yes) {
 // non si perde ciò che si era scritto.
 function wizRenderAskLayout() {
   document.getElementById('cellar-wizard-body').innerHTML = `
-    <p style="font-size:13px;color:var(--ink);margin-bottom:10px">Quante bottiglie entrano in "${wizCurrentNode.name}"? Facoltativo: dividi in righe e colonne se vuoi rispecchiare la disposizione reale.</p>
+    <p style="font-size:13px;color:var(--ink);margin-bottom:10px">Quante bottiglie entrano in "${escapeAttr(wizCurrentNode.name)}"? Facoltativo: dividi in righe e colonne se vuoi rispecchiare la disposizione reale.</p>
     <div class="frow">
       <div class="fg"><label>Righe</label><input type="number" id="wiz-rows-input" min="1" max="99" step="1" placeholder="es. 3" value="${wizCurrentNode.rows || ''}"></div>
       <div class="fg"><label>Colonne</label><input type="number" id="wiz-cols-input" min="1" max="99" step="1" placeholder="es. 4" value="${wizCurrentNode.cols || ''}"></div>
@@ -11223,7 +11223,7 @@ function wizRenderReview() {
 function wizReviewNodeHtml(node, level) {
   const cap = node.capacity ? ` — ${node.rows && node.cols ? `${node.rows}×${node.cols} = ` : ''}${node.capacity} bott.` : '';
   return `
-    <div style="margin-left:${level * 14}px;font-size:12.5px;color:var(--ink);padding:3px 0"><i class="ti ti-point-filled" style="font-size:8px;color:var(--wine);vertical-align:1px;margin-right:4px"></i>${node.name}${cap}</div>
+    <div style="margin-left:${level * 14}px;font-size:12.5px;color:var(--ink);padding:3px 0"><i class="ti ti-point-filled" style="font-size:8px;color:var(--wine);vertical-align:1px;margin-right:4px"></i>${escapeAttr(node.name)}${cap}</div>
     ${node.children.map(c => wizReviewNodeHtml(c, level + 1)).join('')}
   `;
 }
