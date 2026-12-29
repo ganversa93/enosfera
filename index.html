@@ -6455,8 +6455,8 @@ async function showAdminWineriesScreen() {
     ? pendingEvents.map(e => `
       <div class="winery-row" onclick="showEventDetail('${e.id}')">
         <div>
-          <div class="winery-row-name"><i class="ti ti-calendar-event"></i>${e.name}</div>
-          ${e.source ? `<div class="winery-row-sub"><i class="ti ti-robot" style="font-size:11px"></i> Aggregato da ${e.source}</div>` : ''}
+          <div class="winery-row-name"><i class="ti ti-calendar-event"></i>${escapeAttr(e.name)}</div>
+          ${e.source ? `<div class="winery-row-sub"><i class="ti ti-robot" style="font-size:11px"></i> Aggregato da ${escapeAttr(e.source)}</div>` : ''}
         </div>
         <i class="ti ti-chevron-right"></i>
       </div>`).join('')
@@ -7148,17 +7148,17 @@ function eventCardHtml(e) {
   return `
     <div class="event-card" onclick="showEventDetail('${e.id}')">
       <div style="display:flex;align-items:flex-start;justify-content:space-between;gap:8px;margin-bottom:2px">
-        <div class="event-card-name" style="margin-bottom:0">${e.name}</div>
+        <div class="event-card-name" style="margin-bottom:0">${escapeAttr(e.name)}</div>
         <div style="display:flex;align-items:center;gap:6px;flex-wrap:wrap;justify-content:flex-end;flex-shrink:0">
           ${eventStatusBadgeHtml(e.status)}
-          ${e.category ? `<span class="dchip">${e.category}</span>` : ''}
-          ${(e.associations || []).map(a => `<span class="dchip">${a}</span>`).join('')}
+          ${e.category ? `<span class="dchip">${escapeAttr(e.category)}</span>` : ''}
+          ${(e.associations || []).map(a => `<span class="dchip">${escapeAttr(a)}</span>`).join('')}
           ${currentUser ? `<button class="event-fav-btn${isFav ? ' active' : ''}" data-id="${e.id}" style="position:static" aria-label="${isFav ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti'}" aria-pressed="${isFav}" onclick="toggleEventFavorite('${e.id}', event)"><i class="ti ${isFav ? 'ti-star-filled' : 'ti-star'}" aria-hidden="true"></i></button>` : ''}
         </div>
       </div>
       ${formatEventDateRange(e.date_from, e.date_to) ? `<div class="event-card-loc"><i class="ti ti-calendar-event"></i>${formatEventDateRange(e.date_from, e.date_to)}</div>` : ''}
-      ${(e.region || e.province) ? `<div class="event-card-loc"><i class="ti ti-map-pin"></i>${[e.region, e.province].filter(Boolean).join(', ')}</div>` : ''}
-      ${e.description ? `<div class="event-card-desc">${e.description}</div>` : ''}
+      ${(e.region || e.province) ? `<div class="event-card-loc"><i class="ti ti-map-pin"></i>${escapeAttr([e.region, e.province].filter(Boolean).join(', '))}</div>` : ''}
+      ${e.description ? `<div class="event-card-desc">${escapeAttr(e.description)}</div>` : ''}
       ${currentUser ? `
       <div style="display:flex;align-items:center;justify-content:flex-end;gap:8px;margin-top:8px">
         ${eventAttendeeCounts.get(e.id) ? `<span style="font-size:11px;color:var(--muted)"><i class="ti ti-users" style="font-size:11px"></i> ${eventAttendeeCounts.get(e.id)}</span>` : ''}
@@ -7302,19 +7302,19 @@ async function showEventDetail(id, prefill) {
       ${currentUser ? `<button class="event-fav-btn${favoriteEventIds.has(ev.id) ? ' active' : ''}" data-id="${ev.id}" aria-label="${favoriteEventIds.has(ev.id) ? 'Rimuovi dai preferiti' : 'Aggiungi ai preferiti'}" aria-pressed="${favoriteEventIds.has(ev.id)}" onclick="toggleEventFavorite('${ev.id}', event)"><i class="ti ${favoriteEventIds.has(ev.id) ? 'ti-star-filled' : 'ti-star'}" aria-hidden="true"></i></button>` : ''}
       <div>
         <div style="display:flex;align-items:center;gap:8px;flex-wrap:wrap;margin-bottom:2px">
-          <div class="winery-name">${ev.name}</div>
+          <div class="winery-name">${escapeAttr(ev.name)}</div>
           ${eventStatusBadgeHtml(ev.status)}
-          ${ev.category ? `<span class="dchip">${ev.category}</span>` : ''}
+          ${ev.category ? `<span class="dchip">${escapeAttr(ev.category)}</span>` : ''}
         </div>
         ${dateRange ? `<div style="font-size:12.5px;color:var(--muted)"><i class="ti ti-calendar-event" style="font-size:12px"></i> ${dateRange}</div>` : ''}
-        ${(ev.location_name || ev.address || ev.region || ev.province) ? `<div style="font-size:12.5px;color:var(--muted)"><i class="ti ti-map-pin" style="font-size:12px"></i> ${[ev.location_name, ev.address, [ev.region, ev.province].filter(Boolean).join(', ')].filter(Boolean).join(' — ')}</div>` : ''}
-        ${ev.website ? `<a href="${ev.website}" target="_blank" rel="noopener" class="winery-link" style="text-decoration:none"><i class="ti ti-world" style="font-size:12px"></i> ${ev.website.replace(/^https?:\/\//,'')}</a>` : ''}
-        ${ev.phone ? `<div style="font-size:12.5px;color:var(--muted)"><i class="ti ti-phone" style="font-size:12px"></i> <a href="tel:${ev.phone}" style="color:inherit;text-decoration:none">${ev.phone}</a></div>` : ''}
-        ${ev.email ? `<div style="font-size:12.5px;color:var(--muted)"><i class="ti ti-mail" style="font-size:12px"></i> <a href="mailto:${ev.email}" style="color:inherit;text-decoration:none">${ev.email}</a></div>` : ''}
+        ${(ev.location_name || ev.address || ev.region || ev.province) ? `<div style="font-size:12.5px;color:var(--muted)"><i class="ti ti-map-pin" style="font-size:12px"></i> ${escapeAttr([ev.location_name, ev.address, [ev.region, ev.province].filter(Boolean).join(', ')].filter(Boolean).join(' — '))}</div>` : ''}
+        ${ev.website ? `<a href="${escapeAttr(ev.website)}" target="_blank" rel="noopener" class="winery-link" style="text-decoration:none"><i class="ti ti-world" style="font-size:12px"></i> ${escapeAttr(ev.website.replace(/^https?:\/\//,''))}</a>` : ''}
+        ${ev.phone ? `<div style="font-size:12.5px;color:var(--muted)"><i class="ti ti-phone" style="font-size:12px"></i> <a href="tel:${escapeAttr(ev.phone)}" style="color:inherit;text-decoration:none">${escapeAttr(ev.phone)}</a></div>` : ''}
+        ${ev.email ? `<div style="font-size:12.5px;color:var(--muted)"><i class="ti ti-mail" style="font-size:12px"></i> <a href="mailto:${escapeAttr(ev.email)}" style="color:inherit;text-decoration:none">${escapeAttr(ev.email)}</a></div>` : ''}
         ${currentUser ? `<button class="btn sm event-attend-btn${attendingEventIds.has(ev.id) ? ' primary' : ''}" data-id="${ev.id}" style="margin-top:8px" onclick="toggleEventAttending('${ev.id}', event)"><i class="ti ${attendingEventIds.has(ev.id) ? 'ti-circle-check-filled' : 'ti-circle-plus'}"></i>${attendingEventIds.has(ev.id) ? 'Parteciperò ✓' : 'Parteciperò'}</button>` : ''}
       </div>
     </div>
-    ${(ev.associations && ev.associations.length) ? `<div class="dchips" style="margin-top:.75rem">${ev.associations.map(a => `<span class="dchip">${a}</span>`).join('')}</div>` : ''}
+    ${(ev.associations && ev.associations.length) ? `<div class="dchips" style="margin-top:.75rem">${ev.associations.map(a => `<span class="dchip">${escapeAttr(a)}</span>`).join('')}</div>` : ''}
     <div class="fsec" style="margin-top:1.25rem;display:none" id="event-attendees-section">
       <div class="stitle"><i class="ti ti-users"></i>Chi partecipa<span id="event-attendees-count"></span></div>
       <div id="event-attendees-list"></div>
@@ -7325,11 +7325,11 @@ async function showEventDetail(id, prefill) {
         <iframe src="https://maps.google.com/maps?q=${encodeURIComponent(mapQuery)}&output=embed" style="width:100%;height:220px;border:0;border-radius:10px;display:block" loading="lazy" referrerpolicy="no-referrer-when-downgrade"></iframe>
         <a href="https://www.google.com/maps/search/?api=1&query=${encodeURIComponent(mapQuery)}" target="_blank" rel="noopener" class="btn sm" style="text-decoration:none;margin-top:8px"><i class="ti ti-map-pin"></i>Apri in Maps</a>
       </div>` : ''}
-    ${ev.description ? `<p style="font-size:13px;color:var(--ink);line-height:1.6;margin-top:1rem">${ev.description}</p>` : ''}
+    ${ev.description ? `<p style="font-size:13px;color:var(--ink);line-height:1.6;margin-top:1rem">${escapeAttr(ev.description)}</p>` : ''}
     ${featuresList.length ? `
       <div class="fsec" style="margin-top:1.25rem">
         <div class="stitle"><i class="ti ti-list-check"></i>Caratteristiche principali</div>
-        <ul style="margin:0;padding-left:1.1rem;font-size:13px;color:var(--ink);line-height:1.8">${featuresList.map(f => `<li>${f}</li>`).join('')}</ul>
+        <ul style="margin:0;padding-left:1.1rem;font-size:13px;color:var(--ink);line-height:1.8">${featuresList.map(f => `<li>${escapeAttr(f)}</li>`).join('')}</ul>
       </div>` : ''}
   ` : '';
 
@@ -7338,13 +7338,13 @@ async function showEventDetail(id, prefill) {
       <div class="stitle"><i class="ti ti-edit"></i>${id ? 'Modifica evento' : 'Nuovo evento'}</div>
       ${(!currentUser?.isAdmin && !id) ? `<p style="font-size:12px;color:var(--muted);margin:-4px 0 1rem">L'evento sarà visibile a tutti solo dopo l'approvazione di un admin.</p>` : ''}
       ${(currentUser?.isAdmin && ev?.source) ? `
-        <p style="font-size:12px;color:var(--muted);margin:-4px 0 1rem"><i class="ti ti-robot" style="font-size:12px"></i> Aggregato automaticamente da <b>${ev.source}</b>${ev.source_url ? ` — <a href="${ev.source_url}" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline">apri la pagina fonte</a>` : ''}. Verifica i dati prima di approvare.</p>` : ''}
+        <p style="font-size:12px;color:var(--muted);margin:-4px 0 1rem"><i class="ti ti-robot" style="font-size:12px"></i> Aggregato automaticamente da <b>${escapeAttr(ev.source)}</b>${ev.source_url ? ` — <a href="${escapeAttr(ev.source_url)}" target="_blank" rel="noopener" style="color:inherit;text-decoration:underline">apri la pagina fonte</a>` : ''}. Verifica i dati prima di approvare.</p>` : ''}
       ${(currentUser?.isAdmin && ev && ev.status !== 'approved') ? `
         <div style="display:flex;gap:8px;flex-wrap:wrap;margin-bottom:1rem">
           <button class="btn sm primary" onclick="setEventStatus('approved')"><i class="ti ti-check"></i>Approva</button>
           ${ev.status !== 'rejected' ? `<button class="btn sm danger" onclick="setEventStatus('rejected')"><i class="ti ti-x"></i>Rifiuta</button>` : ''}
         </div>` : ''}
-      <div class="fg"><label>Nome evento *</label><input type="text" id="ev-name" value="${ev?.name || ''}" placeholder="es. Vinitaly"></div>
+      <div class="fg"><label>Nome evento *</label><input type="text" id="ev-name" value="${escapeAttr(ev?.name || '')}" placeholder="es. Vinitaly"></div>
       <div class="frow">
         <div class="fg">
           <label>Categoria</label>
@@ -7359,17 +7359,17 @@ async function showEventDetail(id, prefill) {
         <div class="fg"><label>Data fine</label><input type="date" id="ev-date-to" value="${ev?.date_to || ''}"></div>
       </div>
       <div class="frow">
-        <div class="fg"><label>Nome location</label><input type="text" id="ev-location-name" value="${ev?.location_name || ''}" placeholder="es. Villa Reale"></div>
-        <div class="fg"><label>Indirizzo</label><input type="text" id="ev-address" value="${ev?.address || ''}" placeholder="es. Via Roma 1"></div>
+        <div class="fg"><label>Nome location</label><input type="text" id="ev-location-name" value="${escapeAttr(ev?.location_name || '')}" placeholder="es. Villa Reale"></div>
+        <div class="fg"><label>Indirizzo</label><input type="text" id="ev-address" value="${escapeAttr(ev?.address || '')}" placeholder="es. Via Roma 1"></div>
       </div>
       <div class="frow">
-        <div class="fg" style="position:relative"><label>Regione</label><input type="text" id="ev-region" value="${ev?.region || ''}" placeholder="es. Veneto" autocomplete="off"></div>
-        <div class="fg" style="position:relative"><label>Provincia</label><input type="text" id="ev-province" value="${ev?.province || ''}" placeholder="es. Verona" autocomplete="off"></div>
+        <div class="fg" style="position:relative"><label>Regione</label><input type="text" id="ev-region" value="${escapeAttr(ev?.region || '')}" placeholder="es. Veneto" autocomplete="off"></div>
+        <div class="fg" style="position:relative"><label>Provincia</label><input type="text" id="ev-province" value="${escapeAttr(ev?.province || '')}" placeholder="es. Verona" autocomplete="off"></div>
       </div>
-      <div class="fg"><label>Sito web</label><input type="text" id="ev-website" value="${ev?.website || ''}" placeholder="https://…"></div>
+      <div class="fg"><label>Sito web</label><input type="text" id="ev-website" value="${escapeAttr(ev?.website || '')}" placeholder="https://…"></div>
       <div class="frow">
-        <div class="fg"><label>Telefono</label><input type="text" id="ev-phone" value="${ev?.phone || ''}" placeholder="es. +39 045 1234567"></div>
-        <div class="fg"><label>Email</label><input type="email" id="ev-email" value="${ev?.email || ''}" placeholder="es. info@evento.it"></div>
+        <div class="fg"><label>Telefono</label><input type="text" id="ev-phone" value="${escapeAttr(ev?.phone || '')}" placeholder="es. +39 045 1234567"></div>
+        <div class="fg"><label>Email</label><input type="email" id="ev-email" value="${escapeAttr(ev?.email || '')}" placeholder="es. info@evento.it"></div>
       </div>
       <div class="fg">
         <label>Associazioni collegate</label>
@@ -7377,10 +7377,10 @@ async function showEventDetail(id, prefill) {
           ${EVENT_ASSOCIATIONS.map(a => `<div class="p-chip${(ev?.associations || []).includes(a) ? ' active' : ''}" data-a="${a}" onclick="togglePairing(this)">${a}</div>`).join('')}
         </div>
       </div>
-      <div class="fg"><label>Descrizione evento</label><textarea id="ev-description" rows="4" placeholder="Racconta di cosa si tratta…">${ev?.description || ''}</textarea></div>
+      <div class="fg"><label>Descrizione evento</label><textarea id="ev-description" rows="4" placeholder="Racconta di cosa si tratta…">${escapeAttr(ev?.description || '')}</textarea></div>
       <div class="fg"><label>Caratteristiche principali <span style="font-weight:400;color:var(--muted)">(una per riga)</span></label><textarea id="ev-features" rows="4" placeholder="es. Oltre 50 produttori
 Degustazioni guidate
-Area food">${ev?.main_features || ''}</textarea></div>
+Area food">${escapeAttr(ev?.main_features || '')}</textarea></div>
       <div style="display:flex;gap:8px;flex-wrap:wrap">
         <button class="btn primary sm" onclick="saveEvent()"><i class="ti ti-device-floppy"></i>Salva evento</button>
         ${id ? `<button class="btn sm" onclick="duplicateEvent()"><i class="ti ti-copy"></i>Duplica evento</button>` : ''}
