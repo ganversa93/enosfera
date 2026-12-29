@@ -188,15 +188,19 @@ Deno.serve(async (req) => {
       }),
     });
 
-    if (!resendResp.ok) {
+    const confirmationFailed = !resendResp.ok;
+    if (confirmationFailed) {
       const errText = await resendResp.text();
       console.error('Resend error:', errText);
-      return json({ error: 'Invio email non riuscito' }, 502);
     }
 
+    // La notifica admin è indipendente dall'esito dell'email di conferma
+    // all'utente: se Resend rifiuta quella (indirizzo invalido, rate limit,
+    // reputazione dominio…) l'admin deve comunque sapere che c'è stata una
+    // nuova registrazione, altrimenti la si scopre solo per caso.
     if (newSignup) {
       try {
-        await fetch('https://api.resend.com/emails', {
+        const adminResp = await fetch('https://api.resend.com/emails', {
           method: 'POST',
           headers: {
             'Authorization': `Bearer ${RESEND_API_KEY}`,
@@ -209,9 +213,16 @@ Deno.serve(async (req) => {
             html: newSignupNotificationHtml(profile?.full_name || '', email, profile?.assoc || '', profile?.card || ''),
           }),
         });
+        if (!adminResp.ok) {
+          console.error('Notifica admin non riuscita:', await adminResp.text());
+        }
       } catch (notifyErr) {
         console.error('Notifica admin non riuscita:', notifyErr);
       }
+    }
+
+    if (confirmationFailed) {
+      return json({ error: 'Invio email non riuscito' }, 502);
     }
 
     return json(GENERIC_OK);

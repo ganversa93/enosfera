@@ -6356,7 +6356,7 @@ function renderAllWineriesList(wineries) {
   list.innerHTML = wineries.length
     ? wineries.map(w => `
       <div class="winery-row" onclick="showWineryDetail('${w.id}')">
-        <div class="winery-row-name"><i class="ti ti-building-warehouse"></i>${w.name}${(w.region || w.country) ? ` <span style="font-size:11px;color:var(--muted);font-weight:400">— ${[w.region, w.country].filter(Boolean).join(', ')}</span>` : ''}</div>
+        <div class="winery-row-name"><i class="ti ti-building-warehouse"></i>${escapeAttr(w.name)}${(w.region || w.country) ? ` <span style="font-size:11px;color:var(--muted);font-weight:400">— ${escapeAttr([w.region, w.country].filter(Boolean).join(', '))}</span>` : ''}</div>
         <i class="ti ti-chevron-right"></i>
       </div>`).join('')
     : '<div style="text-align:center;padding:1rem;color:var(--muted);font-size:12px">Nessuna cantina trovata</div>';
@@ -6400,8 +6400,8 @@ async function showAdminWineriesScreen() {
     ? wineries.map(w => `
       <div class="winery-row" onclick="showWineryDetail('${w.id}')">
         <div>
-          <div class="winery-row-name"><i class="ti ti-building-warehouse"></i>${w.name}</div>
-          ${w.created_by_name ? `<div class="winery-row-sub">Inserita da ${w.created_by_name}</div>` : ''}
+          <div class="winery-row-name"><i class="ti ti-building-warehouse"></i>${escapeAttr(w.name)}</div>
+          ${w.created_by_name ? `<div class="winery-row-sub">Inserita da ${escapeAttr(w.created_by_name)}</div>` : ''}
         </div>
         <i class="ti ti-chevron-right"></i>
       </div>`).join('')
@@ -7958,12 +7958,12 @@ function renderGrid() {
   e.style.display = 'none';
   g.innerHTML = sorted.map(w => `
     <div class="wcard" onclick="showDetail('${w.id}')">
-      <div class="wimg">${w.frontImg ? `<img src="${w.frontImg}" alt="${w.name}" loading="lazy">` : '<div class="ph"><i class="ti ti-bottle" aria-hidden="true"></i></div>'}${wineQtyBadge(w)}${w.type ? `<span class="wbadge ${wineTypeBadgeClass(w.type)}">${w.type}</span>` : ''}${(w.qty ?? 1) > 0 ? `<button class="wtasting-btn" onclick="event.stopPropagation();startTastingWizard('${w.id}')" title="Degustazione guidata"><i class="ti ti-clipboard-list"></i></button>` : ''}</div>
+      <div class="wimg">${w.frontImg ? `<img src="${w.frontImg}" alt="${escapeAttr(w.name)}" loading="lazy">` : '<div class="ph"><i class="ti ti-bottle" aria-hidden="true"></i></div>'}${wineQtyBadge(w)}${w.type ? `<span class="wbadge ${wineTypeBadgeClass(w.type)}">${escapeAttr(w.type)}</span>` : ''}${(w.qty ?? 1) > 0 ? `<button class="wtasting-btn" onclick="event.stopPropagation();startTastingWizard('${w.id}')" title="Degustazione guidata"><i class="ti ti-clipboard-list"></i></button>` : ''}</div>
       <div class="winfo">
         ${w._pending ? `<div style="font-size:10px;color:var(--gold);font-weight:600;margin-bottom:3px"><i class="ti ti-cloud-off" style="font-size:11px;vertical-align:-1px"></i> Da sincronizzare</div>` : ''}
-        <div class="wname">${w.name}</div>
-        <div class="wprod">${[w.producer, w.vintage].filter(Boolean).join(' · ') || '—'}</div>
-        ${w.drink ? `<div style="font-size:11px;color:var(--muted);margin-top:1px"><i class="ti ti-calendar-event" style="font-size:11px;vertical-align:-1px;margin-right:2px"></i>${w.drink}</div>` : ''}
+        <div class="wname">${escapeAttr(w.name)}</div>
+        <div class="wprod">${[w.producer, w.vintage].filter(Boolean).map(escapeAttr).join(' · ') || '—'}</div>
+        ${w.drink ? `<div style="font-size:11px;color:var(--muted);margin-top:1px"><i class="ti ti-calendar-event" style="font-size:11px;vertical-align:-1px;margin-right:2px"></i>${escapeAttr(w.drink)}</div>` : ''}
         <div class="wmeta"><span style="display:flex;align-items:center;gap:4px">${degSchemaTag(w)}<span class="stars">${starString(w.score)}</span></span><span class="wscore">${w.score || '—'}/100</span></div>
       </div>
     </div>`).join('');
@@ -9204,9 +9204,9 @@ function renderAisDegCard(w) {
       <span class="deg-score-big ais">${w.aisScore || '—'}<span style="font-size:13px;color:var(--muted)">/100</span></span>
     </div>
     ${bars.map(([l,v,m])=>`<div class="deg-bar-wrap"><div class="deg-bar-label"><span>${l}</span><span>${v||0}/${m}</span></div><div class="deg-bar"><div class="deg-bar-fill ais" style="width:${Math.round(((v||0)/m)*100)}%"></div></div></div>`).join('')}
-    ${p.stato ? `<div style="margin-top:8px;font-size:12px;color:var(--ais)">Stato evolutivo: <strong>${p.stato}</strong></div>` : ''}
-    ${w.olfNote ? `<div class="deg-note">Olfattivo: ${w.olfNote}</div>` : ''}
-    ${w.gustNote ? `<div class="deg-note">Gustativo: ${w.gustNote}</div>` : ''}
+    ${p.stato ? `<div style="margin-top:8px;font-size:12px;color:var(--ais)">Stato evolutivo: <strong>${escapeAttr(p.stato)}</strong></div>` : ''}
+    ${w.olfNote ? `<div class="deg-note">Olfattivo: ${escapeAttr(w.olfNote)}</div>` : ''}
+    ${w.gustNote ? `<div class="deg-note">Gustativo: ${escapeAttr(w.gustNote)}</div>` : ''}
   </div>`;
   // L'AIS compila sia la scheda a punti sia quella analitico-descrittiva:
   // se presente, la mostriamo come card separata subito sotto.
@@ -9227,9 +9227,9 @@ function renderAisDegCard(w) {
           <span class="deg-result-label ais"><i class="ti ti-clipboard-list"></i>Scheda AIS — analitico-descrittiva</span>
         </div>
         <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:.75rem">
-          ${rows.map(([l,v]) => `<div style="font-size:12px;color:var(--muted)"><b style="color:var(--ink)">${l}:</b> ${v}</div>`).join('')}
+          ${rows.map(([l,v]) => `<div style="font-size:12px;color:var(--muted)"><b style="color:var(--ink)">${l}:</b> ${escapeAttr(v)}</div>`).join('')}
         </div>
-        ${dp.descrittori ? `<div class="deg-note">Descrittori: ${dp.descrittori}</div>` : ''}
+        ${dp.descrittori ? `<div class="deg-note">Descrittori: ${escapeAttr(dp.descrittori)}</div>` : ''}
       </div>`;
     }
   }
@@ -9251,7 +9251,7 @@ function renderFisarDegCard(w) {
       <div style="text-align:center;padding:8px;background:var(--bg);border-radius:8px;border:0.5px solid var(--border)"><div style="font-size:18px;font-weight:500;color:var(--fisar)">${Math.round((pro/30)*30)}</div><div style="font-size:10px;color:var(--muted)">Profumo /30</div></div>
       <div style="text-align:center;padding:8px;background:var(--bg);border-radius:8px;border:0.5px solid var(--border)"><div style="font-size:18px;font-weight:500;color:var(--fisar)">${Math.round((gu/50)*50)}</div><div style="font-size:10px;color:var(--muted)">Gusto /50</div></div>
     </div>
-    ${w.fpNote ? `<div class="deg-note">${w.fpNote}</div>` : ''}
+    ${w.fpNote ? `<div class="deg-note">${escapeAttr(w.fpNote)}</div>` : ''}
   </div>`;
 }
 function renderOnavDegCard(w) {
@@ -9272,7 +9272,7 @@ function renderOnavDegCard(w) {
       <div style="text-align:center;padding:8px;background:var(--bg);border-radius:8px;border:0.5px solid var(--border)"><div style="font-size:18px;font-weight:500;color:var(--onav)">${gusto}</div><div style="font-size:10px;color:var(--muted)">Gusto /44</div></div>
       <div style="text-align:center;padding:8px;background:var(--bg);border-radius:8px;border:0.5px solid var(--border)"><div style="font-size:18px;font-weight:500;color:var(--onav)">${giudizio}</div><div style="font-size:10px;color:var(--muted)">Giudizio /8</div></div>
     </div>
-    ${w.onvNote ? `<div class="deg-note">${w.onvNote}</div>` : ''}
+    ${w.onvNote ? `<div class="deg-note">${escapeAttr(w.onvNote)}</div>` : ''}
   </div>`;
 }
 function renderFisarDescDegCard(w, showScore) {
@@ -9292,11 +9292,11 @@ function renderFisarDescDegCard(w, showScore) {
       ${showScore && w.score ? `<span class="deg-score-big fisar">${w.score}<span style="font-size:13px;color:var(--muted)">/100</span></span>` : ''}
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:.75rem">
-      ${rows.map(([l,v]) => `<div style="font-size:12px;color:var(--muted)"><b style="color:var(--ink)">${l}:</b> ${v}</div>`).join('')}
+      ${rows.map(([l,v]) => `<div style="font-size:12px;color:var(--muted)"><b style="color:var(--ink)">${l}:</b> ${escapeAttr(v)}</div>`).join('')}
     </div>
-    ${p.naturaProfumi ? `<div class="deg-note">Natura dei profumi: ${p.naturaProfumi}</div>` : ''}
-    ${p.naturaAromi ? `<div class="deg-note">Natura degli aromi: ${p.naturaAromi}</div>` : ''}
-    ${p.considerazioni ? `<div class="deg-note">${p.considerazioni}</div>` : ''}
+    ${p.naturaProfumi ? `<div class="deg-note">Natura dei profumi: ${escapeAttr(p.naturaProfumi)}</div>` : ''}
+    ${p.naturaAromi ? `<div class="deg-note">Natura degli aromi: ${escapeAttr(p.naturaAromi)}</div>` : ''}
+    ${p.considerazioni ? `<div class="deg-note">${escapeAttr(p.considerazioni)}</div>` : ''}
   </div>`;
 }
 function renderFisDegCard(w, showScore) {
@@ -9316,10 +9316,10 @@ function renderFisDegCard(w, showScore) {
       ${showScore && w.score ? `<span class="deg-score-big fis">${w.score}<span style="font-size:13px;color:var(--muted)">/100</span></span>` : ''}
     </div>
     <div style="display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-bottom:.75rem">
-      ${rows.map(([l,v]) => `<div style="font-size:12px;color:var(--muted)"><b style="color:var(--ink)">${l}:</b> ${v}</div>`).join('')}
+      ${rows.map(([l,v]) => `<div style="font-size:12px;color:var(--muted)"><b style="color:var(--ink)">${l}:</b> ${escapeAttr(v)}</div>`).join('')}
     </div>
-    ${p.descrizione ? `<div class="deg-note">Descrizione: ${p.descrizione}</div>` : ''}
-    ${p.abbinamenti ? `<div class="deg-note">Abbinamenti: ${p.abbinamenti}</div>` : ''}
+    ${p.descrizione ? `<div class="deg-note">Descrizione: ${escapeAttr(p.descrizione)}</div>` : ''}
+    ${p.abbinamenti ? `<div class="deg-note">Abbinamenti: ${escapeAttr(p.abbinamenti)}</div>` : ''}
   </div>`;
 }
 
@@ -9343,7 +9343,7 @@ function showDetail(id) {
     if (key === 'fis'        && w.fisDescParams)   degHTML += renderFisDegCard(w, w.degSchema === 'fis');
   });
 
-  const fmtDate = d => { if (!d) return '—'; try { return new Date(d).toLocaleDateString('it-IT',{day:'2-digit',month:'long',year:'numeric'}); } catch(e){ return d; } };
+  const fmtDate = d => { if (!d) return '—'; try { return new Date(d).toLocaleDateString('it-IT',{day:'2-digit',month:'long',year:'numeric'}); } catch(e){ return escapeAttr(d); } };
 
   document.getElementById('detail-content').innerHTML = `
     <div class="dhero">
@@ -9352,17 +9352,17 @@ function showDetail(id) {
         ${w.frontImg ? `<img src="${w.frontImg}" class="dimg" alt="Etichetta" onclick="openImageLightbox('${w.frontImg}')">` : `<div class="dimg"><i class="ti ti-bottle" style="font-size:28px"></i></div>`}
         ${w.backImg  ? `<img src="${w.backImg}"  class="dimg" alt="Controetichetta" onclick="openImageLightbox('${w.backImg}')">` : ''}
       </div>
-      <div class="dname">${w.name}</div>
-      <div class="dprod">${w.producer || ''}${w.wineryId ? ` <a href="#" class="winery-link" onclick="showWineryDetail('${w.wineryId}'); return false;">Scopri di più</a>` : ''}</div>
+      <div class="dname">${escapeAttr(w.name)}</div>
+      <div class="dprod">${escapeAttr(w.producer || '')}${w.wineryId ? ` <a href="#" class="winery-link" onclick="showWineryDetail('${w.wineryId}'); return false;">Scopri di più</a>` : ''}</div>
       ${w.vintage ? `<div class="dvintage">Annata: ${w.vintage}</div>` : ''}
-      ${w.doc ? `<div class="dvintage">${w.doc}</div>` : ''}
+      ${w.doc ? `<div class="dvintage">${escapeAttr(w.doc)}</div>` : ''}
       <div class="dmedal"><b>${w.score || '—'}</b><span>/ 100</span></div>
-      <div class="dchips">${chips.map(c => `<span class="dchip">${c}</span>`).join('')}</div>
+      <div class="dchips">${chips.map(c => `<span class="dchip">${escapeAttr(c)}</span>`).join('')}</div>
     </div>
 
     <div class="dtable">
-      <div class="d-row"><div class="fl">Denominazione</div><div class="fv">${w.doc || '—'}</div></div>
-      <div class="d-row"><div class="fl">Formato</div><div class="fv">${w.format || '750 ml'}</div></div>
+      <div class="d-row"><div class="fl">Denominazione</div><div class="fv">${escapeAttr(w.doc || '—')}</div></div>
+      <div class="d-row"><div class="fl">Formato</div><div class="fv">${escapeAttr(w.format || '750 ml')}</div></div>
       <div class="d-row">
         <div class="fl">Bottiglie in cantina</div>
         <div class="fv" style="display:flex;align-items:center;gap:8px">
@@ -9376,10 +9376,10 @@ function showDetail(id) {
         <div class="fv">${w.price ? '€' + w.price.toFixed(2) : '—'}<br><a href="${marketPriceSearchUrl(w)}" target="_blank" rel="noopener" style="font-size:11px;font-weight:400;color:var(--wine);text-decoration:underline;display:inline-flex;align-items:center;gap:3px;margin-top:4px"><i class="ti ti-external-link" style="font-size:11px"></i>Confronta prezzo di mercato</a></div>
       </div>
       <div class="d-row"><div class="fl">Acquistato il</div><div class="fv">${fmtDate(w.date)}</div></div>
-      <div class="d-row"><div class="fl">Luogo acquisto</div><div class="fv">${[w.shopCategory, w.shop].filter(Boolean).join(' — ') || '—'}</div></div>
-      <div class="d-row"><div class="fl">Da bere</div><div class="fv">${w.drink || '—'}</div></div>
+      <div class="d-row"><div class="fl">Luogo acquisto</div><div class="fv">${escapeAttr([w.shopCategory, w.shop].filter(Boolean).join(' — ') || '—')}</div></div>
+      <div class="d-row"><div class="fl">Da bere</div><div class="fv">${escapeAttr(w.drink || '—')}</div></div>
       <div class="d-row"><div class="fl">Data degustazione</div><div class="fv">${fmtDate(w.tastingDate)}</div></div>
-      ${w.tastingPlace ? `<div class="d-row"><div class="fl">Luogo degustazione</div><div class="fv">${w.tastingPlace}</div></div>` : ''}
+      ${w.tastingPlace ? `<div class="d-row"><div class="fl">Luogo degustazione</div><div class="fv">${escapeAttr(w.tastingPlace)}</div></div>` : ''}
       <div class="d-row wide">
         <div class="fl"><i class="ti ti-map-pin" style="font-size:11px;vertical-align:-1px;margin-right:3px"></i>Posizione in cantina</div>
         <button type="button" class="btn sm" id="dp-pos-pick-btn" style="display:none" onclick="openPosTreePicker('detail')"><i class="ti ti-map-pin"></i>Scegli posizione in cantina</button>
@@ -9389,9 +9389,9 @@ function showDetail(id) {
     </div>
 
     ${degHTML}
-    ${w.pairing ? `<div class="dsec-title"><i class="ti ti-tag"></i>Abbinamento cibo</div><div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:1rem">${w.pairing.split(',').map(p => `<span class="tag" style="background:var(--gold-l);color:#fff">${p.trim()}</span>`).join('')}</div>` : ''}
-    ${w.notes ? `<div class="dsec-title"><i class="ti ti-feather"></i>Note di degustazione</div><div class="dtable" style="padding:1rem 1.1rem;font-style:italic;line-height:1.7;font-size:13px;color:var(--muted)">${w.notes}</div>` : ''}
-    ${w.tags ? `<div class="tag-list">${w.tags.split(',').map(t => `<span class="tag">#${t.trim()}</span>`).join('')}</div>` : ''}
+    ${w.pairing ? `<div class="dsec-title"><i class="ti ti-tag"></i>Abbinamento cibo</div><div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:1rem">${w.pairing.split(',').map(p => `<span class="tag" style="background:var(--gold-l);color:#fff">${escapeAttr(p.trim())}</span>`).join('')}</div>` : ''}
+    ${w.notes ? `<div class="dsec-title"><i class="ti ti-feather"></i>Note di degustazione</div><div class="dtable" style="padding:1rem 1.1rem;font-style:italic;line-height:1.7;font-size:13px;color:var(--muted)">${escapeAttr(w.notes)}</div>` : ''}
+    ${w.tags ? `<div class="tag-list">${w.tags.split(',').map(t => `<span class="tag">#${escapeAttr(t.trim())}</span>`).join('')}</div>` : ''}
   `;
   renderDetailPosPickerUI();
   renderDetailPosChips(w);
@@ -12774,13 +12774,13 @@ function renderNetworkFeed() {
   if (!sorted.length) { feedBox.innerHTML = `<div class="empty"><i class="ti ti-filter"></i><p>Nessun vino corrisponde ai filtri scelti.</p></div>`; return; }
 
   feedBox.innerHTML = `<div class="wine-grid">` + sorted.map(w => {
-    const notesText = [w.notes, w.olfNote, w.gustNote, w.fpNote].filter(Boolean).join(' — ');
+    const notesText = escapeAttr([w.notes, w.olfNote, w.gustNote, w.fpNote].filter(Boolean).join(' — '));
     return `
     <div class="wcard" onclick="showNetworkWinePreview('${w.id}')">
-      <div class="wimg">${w.frontImg ? `<img src="${w.frontImg}" alt="${w.name}" loading="lazy">` : '<div class="ph"><i class="ti ti-bottle"></i></div>'}${w.type ? `<span class="wbadge ${wineTypeBadgeClass(w.type)}">${w.type}</span>` : ''}</div>
+      <div class="wimg">${w.frontImg ? `<img src="${w.frontImg}" alt="${escapeAttr(w.name)}" loading="lazy">` : '<div class="ph"><i class="ti ti-bottle"></i></div>'}${w.type ? `<span class="wbadge ${wineTypeBadgeClass(w.type)}">${escapeAttr(w.type)}</span>` : ''}</div>
       <div class="winfo">
-        <div class="wname">${w.name}</div>
-        <div class="wprod">${[w.producer, w.vintage].filter(Boolean).join(' · ') || '—'}</div>
+        <div class="wname">${escapeAttr(w.name)}</div>
+        <div class="wprod">${[w.producer, w.vintage].filter(Boolean).map(escapeAttr).join(' · ') || '—'}</div>
         <div class="wmeta"><span style="display:flex;align-items:center;gap:4px">${degSchemaTag(w)}<span class="stars">${starString(w.score)}</span></span><span class="wscore">${w.score || '—'}/100</span></div>
         <div class="wowner-row">
           ${w.ownerAvatar ? `<img src="${w.ownerAvatar}" class="wowner-avatar">` : `<div class="wowner-avatar wowner-avatar-ph"><i class="ti ti-user"></i></div>`}
@@ -12802,8 +12802,8 @@ function showNetworkWinePreview(id) {
         ${w.frontImg ? `<img src="${w.frontImg}" class="dimg" alt="Etichetta" onclick="openImageLightbox('${w.frontImg}')">` : `<div class="dimg"><i class="ti ti-bottle" style="font-size:28px"></i></div>`}
         ${w.backImg  ? `<img src="${w.backImg}"  class="dimg" alt="Controetichetta" onclick="openImageLightbox('${w.backImg}')">` : ''}
       </div>
-      <div class="dname">${w.name}</div>
-      <div class="dprod">${w.producer || ''}${w.wineryId ? ` <a href="#" class="winery-link" onclick="showWineryDetail('${w.wineryId}'); return false;">Scopri di più</a>` : ''}</div>
+      <div class="dname">${escapeAttr(w.name)}</div>
+      <div class="dprod">${escapeAttr(w.producer || '')}${w.wineryId ? ` <a href="#" class="winery-link" onclick="showWineryDetail('${w.wineryId}'); return false;">Scopri di più</a>` : ''}</div>
       ${w.vintage ? `<div class="dvintage">Annata: ${w.vintage}</div>` : ''}
       <div style="display:flex;align-items:center;justify-content:center;gap:6px;margin-top:6px;font-size:12px;color:rgba(255,255,255,.78)">
         ${w.ownerAvatar ? `<img src="${w.ownerAvatar}" style="width:20px;height:20px;border-radius:50%;object-fit:cover">` : ''}
@@ -12811,10 +12811,10 @@ function showNetworkWinePreview(id) {
         ${renderAssocBadges(w.ownerAssoc, w.ownerAssociations, 9, true)}
       </div>
       <div class="dmedal"><b>${w.score || '—'}</b><span>/ 100</span></div>
-      <div class="dchips">${chips.map(c => `<span class="dchip">${c}</span>`).join('')}</div>
+      <div class="dchips">${chips.map(c => `<span class="dchip">${escapeAttr(c)}</span>`).join('')}</div>
     </div>
-    ${w.pairing ? `<div class="dsec-title"><i class="ti ti-tag"></i>Abbinamento cibo</div><div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:1rem">${w.pairing.split(',').map(p => `<span class="tag">${p.trim()}</span>`).join('')}</div>` : ''}
-    ${(w.notes || w.olfNote || w.gustNote || w.fpNote) ? `<div class="dsec-title"><i class="ti ti-feather"></i>Note di degustazione</div><div class="dtable" style="padding:1rem 1.1rem;font-style:italic;line-height:1.7;font-size:13px;color:var(--muted)">${[w.notes, w.olfNote, w.gustNote, w.fpNote].filter(Boolean).join(' — ')}</div>` : ''}
+    ${w.pairing ? `<div class="dsec-title"><i class="ti ti-tag"></i>Abbinamento cibo</div><div style="display:flex;gap:5px;flex-wrap:wrap;margin-bottom:1rem">${w.pairing.split(',').map(p => `<span class="tag">${escapeAttr(p.trim())}</span>`).join('')}</div>` : ''}
+    ${(w.notes || w.olfNote || w.gustNote || w.fpNote) ? `<div class="dsec-title"><i class="ti ti-feather"></i>Note di degustazione</div><div class="dtable" style="padding:1rem 1.1rem;font-style:italic;line-height:1.7;font-size:13px;color:var(--muted)">${escapeAttr([w.notes, w.olfNote, w.gustNote, w.fpNote].filter(Boolean).join(' — '))}</div>` : ''}
   `;
   showScreen('screen-network-preview');
 }
@@ -13074,16 +13074,16 @@ function exportJSON() {
 function exportTasting() {
   const w = myWines().filter(x => x.degSchema !== 'free');
   if (!w.length) { showExportMsg('Nessuna scheda di degustazione trovata'); return; }
-  let html = `<!DOCTYPE html><html lang="it"><head><meta charset="utf-8"><title>Schede degustazione — ${currentUser.name}</title><style>body{font-family:Georgia,serif;max-width:720px;margin:auto;padding:2.5rem;color:#1A1410}h1{color:#6B1E2E;font-size:1.5rem}h2{font-size:1.1rem;color:#1A3A6B;margin:.5rem 0 .25rem}p{font-size:.85rem;line-height:1.7;margin:.25rem 0}.chip{display:inline-block;background:#F5ECE8;color:#6B1E2E;font-size:.75rem;padding:2px 8px;border-radius:10px;margin-right:4px}.bar{height:5px;background:#eee;border-radius:3px;margin:3px 0}.fill{height:100%;border-radius:3px}.fill.ais{background:#1A3A6B}.fill.fisar{background:#1A5C3A}.score{font-size:2rem;color:#6B1E2E;font-weight:bold}.meta{font-size:.75rem;color:#888}.divider{border:none;border-top:1px solid #ddd;margin:2rem 0}@media print{.divider{page-break-before:always}}</style></head><body>`;
-  html += `<h1>Schede di degustazione</h1><p class="meta">${currentUser.name} · ${currentUser.assoc || 'Appassionato'} ${currentUser.card ? '· ' + currentUser.card : ''} · ${new Date().toLocaleDateString('it-IT')}</p>`;
+  let html = `<!DOCTYPE html><html lang="it"><head><meta charset="utf-8"><title>Schede degustazione — ${escapeAttr(currentUser.name)}</title><style>body{font-family:Georgia,serif;max-width:720px;margin:auto;padding:2.5rem;color:#1A1410}h1{color:#6B1E2E;font-size:1.5rem}h2{font-size:1.1rem;color:#1A3A6B;margin:.5rem 0 .25rem}p{font-size:.85rem;line-height:1.7;margin:.25rem 0}.chip{display:inline-block;background:#F5ECE8;color:#6B1E2E;font-size:.75rem;padding:2px 8px;border-radius:10px;margin-right:4px}.bar{height:5px;background:#eee;border-radius:3px;margin:3px 0}.fill{height:100%;border-radius:3px}.fill.ais{background:#1A3A6B}.fill.fisar{background:#1A5C3A}.score{font-size:2rem;color:#6B1E2E;font-weight:bold}.meta{font-size:.75rem;color:#888}.divider{border:none;border-top:1px solid #ddd;margin:2rem 0}@media print{.divider{page-break-before:always}}</style></head><body>`;
+  html += `<h1>Schede di degustazione</h1><p class="meta">${escapeAttr(currentUser.name)} · ${escapeAttr(currentUser.assoc || 'Appassionato')} ${currentUser.card ? '· ' + escapeAttr(currentUser.card) : ''} · ${new Date().toLocaleDateString('it-IT')}</p>`;
   w.forEach(x => {
-    html += `<div class="divider"></div><table style="width:100%"><tr><td><h1 style="margin:0">${x.name}</h1><p class="meta">${[x.producer,x.vintage].filter(Boolean).join(' · ')}</p><p>${[x.type,x.doc,x.region].filter(Boolean).map(c=>`<span class="chip">${c}</span>`).join('')}</p></td><td style="text-align:right"><div class="score">${x.score||'—'}</div><div class="meta">${x.degSchema?.toUpperCase()||''} /100</div></td></tr></table>`;
+    html += `<div class="divider"></div><table style="width:100%"><tr><td><h1 style="margin:0">${escapeAttr(x.name)}</h1><p class="meta">${[x.producer,x.vintage].filter(Boolean).map(escapeAttr).join(' · ')}</p><p>${[x.type,x.doc,x.region].filter(Boolean).map(c=>`<span class="chip">${escapeAttr(c)}</span>`).join('')}</p></td><td style="text-align:right"><div class="score">${x.score||'—'}</div><div class="meta">${x.degSchema?.toUpperCase()||''} /100</div></td></tr></table>`;
     if (x.degSchema === 'ais' && x.aisParams) {
       const p = x.aisParams;
       [['Limpidezza',p.limp,5],['Colore',p.col||p.colore,5],['Intensità olfattiva',p.oint,5],['Struttura',p.gstr,5],['Persistenza PAI',p.gpai,5],['Armonia',p.arm||p.armonia,10]].forEach(([l,v,m]) => {
         html += `<p style="margin-top:6px">${l}: <strong>${v||0}/${m}</strong></p><div class="bar"><div class="fill ais" style="width:${Math.round(((v||0)/m)*100)}%"></div></div>`;
       });
-      if (p.stato) html += `<p>Stato evolutivo: <strong>${p.stato}</strong></p>`;
+      if (p.stato) html += `<p>Stato evolutivo: <strong>${escapeAttr(p.stato)}</strong></p>`;
     }
     if (x.aisDescParams) {
       const dp = x.aisDescParams;
@@ -13097,13 +13097,13 @@ function exportTasting() {
       ].filter(([,v]) => v);
       if (rows.length) {
         html += `<h2>Scheda analitico-descrittiva AIS</h2>`;
-        rows.forEach(([l,v]) => { html += `<p style="margin:2px 0">${l}: <strong>${v}</strong></p>`; });
-        if (dp.descrittori) html += `<p>Descrittori: <strong>${dp.descrittori}</strong></p>`;
+        rows.forEach(([l,v]) => { html += `<p style="margin:2px 0">${l}: <strong>${escapeAttr(v)}</strong></p>`; });
+        if (dp.descrittori) html += `<p>Descrittori: <strong>${escapeAttr(dp.descrittori)}</strong></p>`;
       }
     }
-    if (x.olfNote)  html += `<h2>Note olfattive</h2><p>${x.olfNote}</p>`;
-    if (x.gustNote) html += `<h2>Note gustative</h2><p>${x.gustNote}</p>`;
-    if (x.fpNote)   html += `<h2>Note di degustazione</h2><p>${x.fpNote}</p>`;
+    if (x.olfNote)  html += `<h2>Note olfattive</h2><p>${escapeAttr(x.olfNote)}</p>`;
+    if (x.gustNote) html += `<h2>Note gustative</h2><p>${escapeAttr(x.gustNote)}</p>`;
+    if (x.fpNote)   html += `<h2>Note di degustazione</h2><p>${escapeAttr(x.fpNote)}</p>`;
   });
   html += '</body></html>';
   dl('schede_degustazione.html', html, 'text/html');
