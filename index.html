@@ -4838,8 +4838,25 @@ async function doRegister() {
   // Login immediato per scelta (nessuna conferma email bloccante): inviamo
   // comunque una email di verifica tramite Resend, puramente informativa.
   // newSignup:true fa inviare alla stessa Edge Function anche una notifica
-  // di nuova iscrizione all'indirizzo admin.
-  sb.functions.invoke('send-confirmation-email', { body: { newSignup: true } }).catch(() => {});
+  // di nuova iscrizione all'indirizzo admin. Chiamata volutamente non in
+  // sb.functions.invoke() ma in fetch con keepalive: appena risolve
+  // loadProfile() sopra l'utente è già sulla home, e un fetch normale non
+  // atteso rischia di essere interrotto a metà se chiude subito il tab o
+  // l'app va in background (molto comune su mobile subito dopo essersi
+  // registrati) — keepalive fa completare la richiesta al browser anche
+  // in quel caso, senza dover attendere qui e ritardare l'interfaccia.
+  try {
+    fetch(`${SUPABASE_URL}/functions/v1/send-confirmation-email`, {
+      method: 'POST',
+      keepalive: true,
+      headers: {
+        'Content-Type': 'application/json',
+        'apikey': SUPABASE_ANON_KEY,
+        'Authorization': `Bearer ${data.session.access_token}`,
+      },
+      body: JSON.stringify({ newSignup: true }),
+    }).catch(() => {});
+  } catch (e) {}
   const doneMsg = regType === 'winery'
     ? 'Account creato! Ti abbiamo inviato una email di conferma e inoltrato la richiesta di collegamento per la tua cantina 🍷'
     : 'Account creato! Ti abbiamo inviato una email di conferma — la trovi anche nel tuo profilo 📧';
