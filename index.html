@@ -4450,6 +4450,7 @@ import {
   USA_AVA, CHILE_DO, ARGENTINA_IG, NZ_GI, SOUTHAFRICA_WO, AUSTRALIA_GI,
   SPAIN_DO, GRAPE_VARIETIES, DELEGAZIONI, AGING_CLASS_YEARS
 } from './data-geo.js';
+import { aisScoreFromRatings, fisarScoreFromValues, onavScoreFromValues } from './lib/scoring.mjs';
 
 const SUPABASE_URL      = 'https://xvtbsanxvkshqyeqordp.supabase.co';
 const SUPABASE_ANON_KEY = 'eyJhbGciOiJIUzI1NiIsInR5cCI6IkpXVCJ9.eyJpc3MiOiJzdXBhYmFzZSIsInJlZiI6Inh2dGJzYW54dmtzaHF5ZXFvcmRwIiwicm9sZSI6ImFub24iLCJpYXQiOjE3ODUxMjY0MjIsImV4cCI6MjEwMDcwMjQyMn0._4YKqsrpBPeCKhFxmCJcIWvep0780H985hCPpWJw-Lg';
@@ -8171,9 +8172,7 @@ function calcAIS(input, outId) {
 }
 function recalcAIS() {
   const r = [...document.querySelectorAll('.ais-r')].map(x => +x.value);
-  if (!r.length) return 0;
-  const sum = r.reduce((a, b) => a + b, 0);
-  return Math.round((sum / 53) * 100);
+  return aisScoreFromRatings(r);
 }
 /* ── FISAR DESCRIPTORS ── */
 // Map of field id → { badge id, section: 'asp'|'pro'|'gu', max pts }
@@ -8201,11 +8200,10 @@ const FISAR_FIELDS = {
 };
 
 function calcFISAR() {
-  let asp = 0, aspMax = 0, pro = 0, gu = 0;
-  Object.entries(FISAR_FIELDS).forEach(([id, cfg]) => {
+  const values = Object.entries(FISAR_FIELDS).map(([id, cfg]) => {
     const el = document.getElementById(id);
     const b  = document.getElementById(cfg.b);
-    if (!el) return;
+    if (!el) return null;
     const v = parseInt(el.value);
     // Style the select
     el.classList.toggle('filled', v > 0);
@@ -8215,17 +8213,10 @@ function calcFISAR() {
       else if (v === 0)          { b.textContent = '0 pt'; }
       else                       { b.textContent = v + ' pt'; }
     }
-    // Accumulate
-    if (cfg.sec === 'asp') { if (!cfg.optional || v >= 0) { asp += Math.max(0, v); aspMax += 5; } }
-    if (cfg.sec === 'pro') { pro += Math.max(0, v); }
-    if (cfg.sec === 'gu')  { gu  += Math.max(0, v); }
-  });
+    return { v, sec: cfg.sec, optional: cfg.optional };
+  }).filter(Boolean);
 
-  // Section sub-totals displayed
-  const aspScore   = aspMax > 0 ? Math.round((asp / aspMax) * 20) : 0;
-  const proScore   = Math.round((pro / 30) * 30);
-  const guScore    = Math.round((gu  / 50) * 50);
-  const total      = Math.min(100, aspScore + proScore + guScore);
+  const { aspScore, proScore, guScore, total } = fisarScoreFromValues(values);
 
   const setText = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
   setText('fisar-asp-pts', aspScore);
@@ -8262,21 +8253,18 @@ const ONAV_FIELDS = {
 };
 
 function calcONAV() {
-  let vista = 0, olfatto = 0, gusto = 0, giudizio = 0;
-  Object.entries(ONAV_FIELDS).forEach(([id, cfg]) => {
+  const values = Object.entries(ONAV_FIELDS).map(([id, cfg]) => {
     const el = document.getElementById(id);
     const b  = document.getElementById(cfg.b);
-    if (!el) return;
+    if (!el) return null;
     const touched = el.value !== '';
     const v = touched ? parseInt(el.value) : 0;
     el.classList.toggle('filled', touched);
     if (b) b.textContent = touched ? v + ' pt' : '— pt';
-    if (cfg.sec === 'vista')        vista += v;
-    else if (cfg.sec === 'olfatto') olfatto += v;
-    else if (cfg.sec === 'gusto')   gusto += v;
-    else if (cfg.sec === 'giudizio') giudizio += v;
-  });
-  const total = Math.min(100, vista + olfatto + gusto + giudizio);
+    return { v, touched, sec: cfg.sec };
+  }).filter(Boolean);
+
+  const { vista, olfatto, gusto, giudizio, total } = onavScoreFromValues(values);
   const setText = (id, v) => { const el = document.getElementById(id); if (el) el.textContent = v; };
   setText('onav-vista-pts', vista);
   setText('onav-olfatto-pts', olfatto);
@@ -13241,7 +13229,7 @@ calcAIS(); calcFISAR();
    le funzioni dichiarate qui non sono automaticamente globali,
    ma gli onclick="..." nell'HTML devono poterle richiamare. */
 Object.assign(window, {
-  adjustQty, calcAIS, calcFISAR, cancelForm, closeNavMenu, deleteWine, doLogin, doLogout, doRegister, doGoogleAuth,
+  adjustQty, calcAIS, calcFISAR, calcONAV, cancelForm, closeNavMenu, deleteWine, doLogin, doLogout, doRegister, doGoogleAuth,
   showForgotPasswordForm, doForgotPassword,
   startTastingWizard, exitWizardMode, wizardBack, wizardNext,
   editWine, duplicateWine, exportCSV, exportInventory, exportJSON, exportTasting, inviteToShareCellar, onAdvCountryChange, previewAvatar, previewImg, openImagePicker, copyReferralLink, sendReferralInviteEmail, openReferralOverlay, closeReferralOverlay, requestGeoLocation, dismissGeoPrompt,
@@ -13254,7 +13242,7 @@ Object.assign(window, {
   showHighlightsScreen, setHighlightsView, hlBackGrapes, hlBackRegion, hlBackShop, onHlPeriodChange, applyHlCustomPeriod,
   toggleAdvFilters, toggleNavMenu, togglePairing, toggleSection, updateGrapePct, updateTonalitaColore, updateAisColore, updateFisColore,
   addAssociationRow, removeAssociationRow, setPrimaryAssociationRow, updateAssociationRow,
-  updateRegionOptions, updateProvinceOptions, dismissInstallBanner, triggerInstallPrompt, resetInstallBanner,
+  updateRegionOptions, updateProvinceOptions, updateRegProvinceOptions, updateProfileProvinceOptions, dismissInstallBanner, triggerInstallPrompt, resetInstallBanner,
   dismissUpdateBanner, reloadApp, setTheme,
   setNetworkFilter, toggleNetworkAdvFilters, onNetworkCountryChange, resetNetworkFilters, renderNetworkFeed,
   dismissPublicPrompt, acceptPublicPrompt, markFScoreManual, dismissAssocPrompt, saveAssocPrompt, acceptPrivacyPrompt, openImageLightbox, closeImageLightbox,

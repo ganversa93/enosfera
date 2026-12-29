@@ -8,6 +8,8 @@ const CACHE_NAME = 'enoscrigno-shell-v1';
 const SHELL_FILES = [
   './',
   './index.html',
+  './data-geo.js',
+  './lib/scoring.mjs',
   './manifest.json',
   './assets/enoscrigno-icon-white.png',
   './assets/enoscrigno-logo-v2.png',

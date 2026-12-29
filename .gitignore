@@ -10,3 +10,8 @@ Thumbs.db
 # Env / secrets
 .env
 .env.local
+
+# Test tooling (vedi package.json) — mai parte dell'app pubblicata
+node_modules/
+test-results/
+playwright-report/
