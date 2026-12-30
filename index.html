@@ -5231,13 +5231,22 @@ async function loadWines() {
       wines.forEach(w => {
         const prev = heavyById.get(w.id);
         if (prev) {
-          Object.assign(w, mapWineRow({
+          // La riga sintetica qui sotto ha solo le colonne pesanti: le
+          // altre chiavi che mapWineRow() produce comunque (frontImg,
+          // backImg...) restano undefined e vanno tolte prima di unirle —
+          // altrimenti Object.assign le scriverebbe su w, cancellando la
+          // foto/posizione appena scaricate dalla query leggera qui sopra
+          // (stesso bug di ensureWineHeavyLoaded, foto e posizione cantina
+          // sparite segnalate dall'utente).
+          const heavyFields = mapWineRow({
             ais_params: prev.aisParams, olf_note: prev.olfNote, gust_note: prev.gustNote,
             fisar_params: prev.fisarParams, fp_note: prev.fpNote,
             fisar_desc_params: prev.fisarDescParams, ais_desc_params: prev.aisDescParams,
             onav_params: prev.onavParams, onv_note: prev.onvNote,
             fis_params: prev.fisDescParams, notes: prev.notes,
-          }));
+          });
+          Object.keys(heavyFields).forEach(k => { if (heavyFields[k] === undefined) delete heavyFields[k]; });
+          Object.assign(w, heavyFields);
           w._heavyLoaded = true;
         }
       });
@@ -5268,7 +5277,16 @@ async function ensureWineHeavyLoaded(id) {
   try {
     const { data, error } = await sb.from('wines').select(HEAVY_WINE_COLUMNS).eq('id', id).single();
     if (error) throw error;
-    Object.assign(w, mapWineRow(data), { _heavyLoaded: true });
+    // mapWineRow(data) produce anche le chiavi delle colonne leggere
+    // (frontImg, backImg...) che qui non sono state selezionate — restano
+    // undefined, per costruzione. Object.assign però copia una chiave
+    // anche se il suo valore è undefined, quindi senza questo filtro
+    // sovrascriverebbe silenziosamente foto/posizione già corrette su w
+    // con "niente": è stato un bug reale (segnalato dall'utente come foto
+    // e posizione cantina sparite riaprendo un vino appena salvato).
+    const heavyFields = mapWineRow(data);
+    Object.keys(heavyFields).forEach(k => { if (heavyFields[k] === undefined) delete heavyFields[k]; });
+    Object.assign(w, heavyFields, { _heavyLoaded: true });
     try {
       const CACHE_KEY = wineCacheKey();
       const cached = JSON.parse(localStorage.getItem(CACHE_KEY) || '[]');

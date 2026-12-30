@@ -15,14 +15,29 @@ test('mapWineRow: riga completa viene rimappata in camelCase', () => {
   assert.equal(w.wineryId, 'wy1');
 });
 
-test('mapWineRow: cellarPositions assente diventa array vuoto, non undefined', () => {
-  const w = mapWineRow({ id: 'w1', name: 'Barolo' });
+test('mapWineRow: cellar_positions selezionata ma nulla diventa array vuoto', () => {
+  const w = mapWineRow({ id: 'w1', name: 'Barolo', cellar_positions: null });
   assert.deepEqual(w.cellarPositions, []);
 });
 
-test('mapWineRow: wineryId assente diventa null, non undefined', () => {
-  const w = mapWineRow({ id: 'w1', name: 'Barolo' });
+test('mapWineRow: winery_id selezionata ma nulla diventa null', () => {
+  const w = mapWineRow({ id: 'w1', name: 'Barolo', winery_id: null });
   assert.equal(w.wineryId, null);
+});
+
+// Bug reale, trovato in produzione: ensureWineHeavyLoaded() unisce con
+// Object.assign il risultato di mapWineRow() su una riga parziale
+// (solo HEAVY_WINE_COLUMNS, senza cellar_positions/winery_id/front_img/
+// back_img) dentro al vino già in cache. Se mapWineRow() producesse un
+// default (es. [] o null) anche quando la colonna non è stata affatto
+// selezionata, quel default sovrascriverebbe silenziosamente la
+// posizione/foto reale già presente — esattamente il bug segnalato
+// dall'utente (foto e posizione sparite dopo aver aperto/modificato un
+// vino già salvato correttamente).
+test('mapWineRow: cellar_positions/winery_id NON selezionate restano undefined, non un default', () => {
+  const heavyOnly = mapWineRow({ id: 'w1', ais_params: { limp: 5 } });
+  assert.equal(heavyOnly.cellarPositions, undefined);
+  assert.equal(heavyOnly.wineryId, undefined);
 });
 
 test('mapWineRow: una colonna non selezionata (fetch leggero) resta undefined, non null', () => {
