@@ -9637,7 +9637,18 @@ async function deleteWine() {
   showScreen('screen-list');
 }
 
+// Guardia di rientranza: editWine() è asincrona (ensureWineHeavyLoaded fa
+// una richiesta di rete) e il pulsante "Modifica" non si disabilita mentre
+// aspetta. Senza questa guardia, un doppio tocco (rete lenta, impazienza)
+// avvia due chiamate in parallelo: la prima apre il form e l'utente carica
+// una foto, ma la seconda — più lenta — arriva dopo e sovrascrive l'intero
+// form con i dati del server, foto compresa, appena prima del salvataggio
+// (così la foto restava su Storage ma il link non arrivava mai sul vino).
+let editWineInFlight = false;
 async function editWine() {
+  if (editWineInFlight) return;
+  editWineInFlight = true;
+  try {
   const w = await ensureWineHeavyLoaded(currentDetailId); if (!w) return;
   exitWizardMode(); // in caso si arrivi qui da una degustazione guidata non conclusa
   openAllSections(); // in modifica mostra subito tutte le sezioni con i dati esistenti
@@ -9768,6 +9779,9 @@ async function editWine() {
   // un'altra scheda, a differenza di un inserimento nuovo.
   fScoreManuallySet = true;
   showScreen('screen-add');
+  } finally {
+    editWineInFlight = false;
+  }
 }
 
 // Riusa interamente il precompilamento di editWine() (stessi campi, stessa
