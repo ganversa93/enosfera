@@ -3970,6 +3970,8 @@
         <button class="btn sm" onclick="loadAnnouncementDraft()"><i class="ti ti-file-text"></i>Carica bozza di ringraziamento</button>
         <button class="btn sm" onclick="sendAnnouncementTest()"><i class="ti ti-send"></i>Invia una prova a me stesso</button>
         <button class="btn sm primary" onclick="sendAnnouncementToAll()"><i class="ti ti-mail-forward"></i>Invia a tutti gli utenti</button>
+        <button class="btn sm" onclick="drainAnnouncementQueue()"><i class="ti ti-reload"></i>Continua invio coda</button>
+        <p style="font-size:11px;color:var(--muted);margin-top:6px">Resend ha un tetto di 100 email/giorno: un invio a tutti gli utenti accoda chi non rientra nella quota di oggi e lo invia da solo, un po' alla volta nei giorni successivi — usa "Continua invio coda" per forzare la ripresa senza dover reimpostare oggetto/testo.</p>
         <div id="admin-announce-result" style="margin-top:10px;font-size:13px"></div>
       </div>
     </div>
@@ -6692,15 +6694,17 @@ function loadAnnouncementFromFile(e) {
   reader.readAsText(file);
 }
 
-async function callSendAnnouncement(testOnly) {
+async function callSendAnnouncement(mode) {
+  const testOnly = mode === 'test';
+  const drainOnly = mode === 'drain';
   const subject = document.getElementById('admin-announce-subject')?.value.trim();
   const html = document.getElementById('admin-announce-html')?.value.trim();
   const resultEl = document.getElementById('admin-announce-result');
-  if (!subject || !html) { toast('Compila oggetto e corpo email'); return; }
-  if (!testOnly && !confirm(`Inviare questa email a TUTTI gli utenti registrati? L'azione non è annullabile.`)) return;
+  if (!drainOnly && (!subject || !html)) { toast('Compila oggetto e corpo email'); return; }
+  if (mode === 'all' && !confirm(`Inviare questa email a TUTTI gli utenti registrati? L'azione non è annullabile.`)) return;
   resultEl.textContent = 'Invio in corso…';
   showLoadingOverlay(true);
-  const { data, error } = await sb.functions.invoke('send-announcement', { body: { subject, html, test_only: testOnly } });
+  const { data, error } = await sb.functions.invoke('send-announcement', { body: drainOnly ? { drain_only: true } : { subject, html, test_only: testOnly } });
   showLoadingOverlay(false);
   if (error || data?.error) {
     let msg = data?.message;
@@ -6710,12 +6714,22 @@ async function callSendAnnouncement(testOnly) {
     resultEl.textContent = '✗ ' + (msg || error?.message || 'Invio non riuscito');
     return;
   }
-  resultEl.textContent = testOnly
-    ? '✓ Email di prova inviata al tuo indirizzo'
-    : `✓ Inviata a ${data.data.sent} utenti${data.data.failed ? ` — ${data.data.failed} invii falliti` : ''}`;
+  if (testOnly) { resultEl.textContent = '✓ Email di prova inviata al tuo indirizzo'; return; }
+  // mode 'all' e 'drain' tornano la stessa forma: quanti accodati ora
+  // (0 per drain), quanti inviati davvero in questa chiamata (nel
+  // budget giornaliero), quanti falliti, quanti restano ancora in coda
+  // per le chiamate successive (es. il giorno dopo).
+  const d = data.data;
+  const parts = [];
+  if (d.queued) parts.push(`${d.queued} accodate`);
+  parts.push(`${d.sent} inviate ora`);
+  if (d.failed) parts.push(`${d.failed} fallite`);
+  if (d.remaining_in_queue) parts.push(`${d.remaining_in_queue} ancora in coda (quota giornaliera raggiunta — riprova più tardi o domani con "Continua invio coda")`);
+  resultEl.textContent = '✓ ' + parts.join(' — ');
 }
-function sendAnnouncementTest()   { callSendAnnouncement(true); }
-function sendAnnouncementToAll()  { callSendAnnouncement(false); }
+function sendAnnouncementTest()    { callSendAnnouncement('test'); }
+function sendAnnouncementToAll()   { callSendAnnouncement('all'); }
+function drainAnnouncementQueue()  { callSendAnnouncement('drain'); }
 
 // id del piano in modifica, o null se il form sotto alla lista sta
 // per aggiungerne uno nuovo — savePremiumPlan() guarda questa variabile
@@ -13383,7 +13397,7 @@ Object.assign(window, {
   aggregateEventsNow, testEventSource, findWineryInfoOnline, inferWineriesFromWines,
   saveScanLimits, resetScanUsage, searchScanUsersAdmin,
   saveDonationLink, savePremiumPlan, editPremiumPlan, cancelEditPremiumPlan, togglePremiumPlanActive, deletePremiumPlan,
-  loadAnnouncementDraft, loadAnnouncementFromFile, sendAnnouncementTest, sendAnnouncementToAll,
+  loadAnnouncementDraft, loadAnnouncementFromFile, sendAnnouncementTest, sendAnnouncementToAll, drainAnnouncementQueue,
   addWineryCatalogWine, removeWineryCatalogWine, useFaviconAsLogo,
   editWineryCatalogWine, cancelEditWineryCatalogWine, addWineryManually, importWineryCatalogFromShop, enrichWineryFromWebsite, enrichWineryCatalogGrapes,
   linkProducerToWinery, approveWineryClaim, rejectWineryClaim, submitWineryClaim, cancelWineryClaim, myWineryIds,

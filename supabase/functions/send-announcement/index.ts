@@ -10,14 +10,25 @@
 // il profilo non ha un nome).
 //
 // Solo admin (stesso controllo is_admin delle altre funzioni admin-
-// only). Due modalità:
-//   - test_only: true  → invia una sola copia all'indirizzo
+// only). Tre modalità:
+//   - test_only: true   → invia una sola copia all'indirizzo
 //     dell'admin stesso, per vedere il risultato prima di spedire a
-//     tutti.
-//   - altrimenti        → recupera tutte le email da auth.users
-//     (tramite l'Admin API, service role — profiles non ha una
-//     colonna email) e invia una email per destinatario (mai tutti
-//     nello stesso campo "to", per non esporre gli indirizzi altrui).
+//     tutti. Non tocca la coda né il budget giornaliero.
+//   - drain_only: true  → non accoda nulla di nuovo, riprende solo a
+//     inviare quanto è già in coda da una chiamata precedente (utile
+//     il giorno dopo, quando il budget giornaliero si è liberato).
+//   - altrimenti (subject + html) → recupera tutte le email da
+//     auth.users (Admin API, service role — profiles non ha una
+//     colonna email), accoda chi non è già in coda per lo stesso
+//     oggetto, poi invia subito quanti ne rientrano nel budget.
+//
+// Perché una coda: Resend sul piano gratuito ha un tetto di 100
+// email/giorno, condiviso con le email transazionali (conferma
+// registrazione, notifica admin, inviti referral) — un invio a tutti
+// gli utenti può da solo esaurirlo. BULK_DAILY_BUDGET tiene gli invii
+// di massa sotto quel tetto, lasciando margine al traffico
+// transazionale di tutti i giorni; quello che non rientra oggi resta
+// in coda (tabella email_queue) e riparte alla chiamata successiva.
 //
 // Nessun sistema di disiscrizione dedicato (non esiste ancora una
 // mailing list vera e propria): l'email stessa invita a rispondere se
@@ -38,6 +49,10 @@ const MAX_HTML_LEN = 20000;
 // base — con le dimensioni attuali della base utenti è ampiamente
 // sufficiente, e si può rilanciare se qualche invio fallisce.
 const MAX_RECIPIENTS = 2000;
+// Il tetto reale di Resend sul piano gratuito è 100/giorno. Ne
+// riserviamo una parte agli invii di massa, il resto resta margine
+// per le email transazionali che partono comunque ogni giorno.
+const BULK_DAILY_BUDGET = 80;
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
@@ -88,6 +103,61 @@ async function sendOne(to: string, subject: string, html: string) {
   return resp.ok;
 }
 
+// Quante email risultano già inviate (da questa coda) dalla mezzanotte
+// UTC di oggi — stesso riferimento "now()" usato altrove nello schema
+// (es. referral), nessun fuso orario dedicato.
+async function sentToday(sbAdmin: ReturnType<typeof createClient>): Promise<number> {
+  const startOfDay = new Date(); startOfDay.setUTCHours(0, 0, 0, 0);
+  const { count } = await sbAdmin
+    .from('email_queue')
+    .select('id', { count: 'exact', head: true })
+    .eq('status', 'sent')
+    .gte('sent_at', startOfDay.toISOString());
+  return count || 0;
+}
+
+// Invia quante email pendenti in coda rientrano nel budget rimasto
+// oggi, più vecchie prima. Ritorna quante ne ha effettivamente inviate
+// (e quante fallite) in questa chiamata.
+async function drainQueue(sbAdmin: ReturnType<typeof createClient>) {
+  const already = await sentToday(sbAdmin);
+  const budgetLeft = Math.max(0, BULK_DAILY_BUDGET - already);
+  if (!budgetLeft) return { sentNow: 0, failedNow: 0 };
+
+  const { data: pending } = await sbAdmin
+    .from('email_queue')
+    .select('id, to_email, subject, html, attempts')
+    .eq('status', 'pending')
+    .order('created_at', { ascending: true })
+    .limit(budgetLeft);
+
+  let sentNow = 0, failedNow = 0;
+  for (const row of pending || []) {
+    const ok = await sendOne(row.to_email, row.subject, row.html);
+    if (ok) {
+      sentNow++;
+      await sbAdmin.from('email_queue').update({ status: 'sent', sent_at: new Date().toISOString() }).eq('id', row.id);
+    } else {
+      failedNow++;
+      // Dopo 3 tentativi falliti non viene più ritentata automaticamente
+      // (resta "failed", visibile solo lato database) — evita di
+      // consumare budget indefinitamente su un indirizzo che respinge
+      // sempre l'invio.
+      const attempts = (row.attempts || 0) + 1;
+      await sbAdmin.from('email_queue').update({
+        attempts, last_error: 'Resend ha rifiutato l\'invio',
+        status: attempts >= 3 ? 'failed' : 'pending',
+      }).eq('id', row.id);
+    }
+  }
+  return { sentNow, failedNow };
+}
+
+async function queueStatus(sbAdmin: ReturnType<typeof createClient>) {
+  const { count: remaining } = await sbAdmin.from('email_queue').select('id', { count: 'exact', head: true }).eq('status', 'pending');
+  return { remaining_in_queue: remaining || 0 };
+}
+
 Deno.serve(async (req) => {
   if (req.method === 'OPTIONS') {
     return new Response('ok', { headers: corsHeaders });
@@ -106,16 +176,27 @@ Deno.serve(async (req) => {
     if (!adminProfile?.is_admin) return json({ error: 'forbidden', message: 'Solo un admin può usare questa funzione' }, 403);
 
     const body = await req.json().catch(() => ({}));
-    const subject = (body?.subject || '').toString().trim().slice(0, MAX_SUBJECT_LEN);
-    const htmlTemplate = (body?.html || '').toString().trim().slice(0, MAX_HTML_LEN);
     const testOnly = body?.test_only === true;
-    if (!subject || !htmlTemplate) return json({ error: 'bad_request', message: 'Oggetto e corpo email sono obbligatori' }, 400);
+    const drainOnly = body?.drain_only === true;
 
     if (testOnly) {
+      const subject = (body?.subject || '').toString().trim().slice(0, MAX_SUBJECT_LEN);
+      const htmlTemplate = (body?.html || '').toString().trim().slice(0, MAX_HTML_LEN);
+      if (!subject || !htmlTemplate) return json({ error: 'bad_request', message: 'Oggetto e corpo email sono obbligatori' }, 400);
       const ok = await sendOne(userData.user.email!, `[PROVA] ${subject}`, personalize(htmlTemplate, adminProfile?.full_name));
       if (!ok) return json({ error: 'send_failed', message: 'Invio di prova non riuscito' }, 502);
       return json({ data: { sent: 1, failed: 0, test: true } });
     }
+
+    if (drainOnly) {
+      const { sentNow, failedNow } = await drainQueue(sbAdmin);
+      const { remaining_in_queue } = await queueStatus(sbAdmin);
+      return json({ data: { queued: 0, sent: sentNow, failed: failedNow, remaining_in_queue } });
+    }
+
+    const subject = (body?.subject || '').toString().trim().slice(0, MAX_SUBJECT_LEN);
+    const htmlTemplate = (body?.html || '').toString().trim().slice(0, MAX_HTML_LEN);
+    if (!subject || !htmlTemplate) return json({ error: 'bad_request', message: 'Oggetto e corpo email sono obbligatori' }, 400);
 
     // profiles non ha una colonna email: le email vivono solo in
     // auth.users, recuperabili solo con l'Admin API (service role).
@@ -138,15 +219,29 @@ Deno.serve(async (req) => {
     const { data: profileRows } = await sbAdmin.from('profiles').select('id, full_name').in('id', recipients.map(r => r.id));
     const nameById = Object.fromEntries((profileRows || []).map(p => [p.id, p.full_name]));
 
-    let sent = 0;
-    const failed: string[] = [];
-    for (const r of recipients) {
-      const html = personalize(htmlTemplate, nameById[r.id]);
-      const ok = await sendOne(r.email, subject, html);
-      if (ok) sent++; else failed.push(r.email);
+    // Non riaccodare chi è già in coda (pending o già inviato) per
+    // questo stesso oggetto — capita se l'admin preme due volte "Invia
+    // a tutti" sulla stessa campagna, o la riprende il giorno dopo.
+    const { data: already } = await sbAdmin
+      .from('email_queue')
+      .select('to_email')
+      .eq('subject', subject)
+      .in('status', ['pending', 'sent']);
+    const alreadyQueued = new Set((already || []).map(r => r.to_email));
+
+    const rowsToInsert = recipients
+      .filter(r => !alreadyQueued.has(r.email))
+      .map(r => ({ to_email: r.email, subject, html: personalize(htmlTemplate, nameById[r.id]) }));
+
+    if (rowsToInsert.length) {
+      const { error: insertErr } = await sbAdmin.from('email_queue').insert(rowsToInsert);
+      if (insertErr) return json({ error: 'queue_insert_failed', message: insertErr.message }, 500);
     }
 
-    return json({ data: { sent, failed: failed.length, failed_emails: failed.slice(0, 20) } });
+    const { sentNow, failedNow } = await drainQueue(sbAdmin);
+    const { remaining_in_queue } = await queueStatus(sbAdmin);
+
+    return json({ data: { queued: rowsToInsert.length, sent: sentNow, failed: failedNow, remaining_in_queue } });
   } catch (err) {
     console.error('send-announcement error:', err);
     await notifyAdminError('send-announcement', err);

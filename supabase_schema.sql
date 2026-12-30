@@ -4027,3 +4027,31 @@ begin
     order by c.created_at;
 end;
 $$;
+
+-- ════════════════════════════════════════════════════════════════
+-- Coda per gli invii massivi (send-announcement) — Resend sul piano
+-- gratuito ha un tetto di 100 email/giorno, condiviso con le email
+-- transazionali (conferma registrazione, notifica admin, inviti
+-- referral). Un invio a tutti gli utenti può da solo esaurire la
+-- quota del giorno: invece di spararli tutti e fallire quelli oltre
+-- soglia, send-announcement li accoda qui e ne invia solo quanti ne
+-- rientrano nel budget giornaliero riservato agli invii di massa
+-- (BULK_DAILY_BUDGET nella Edge Function, tenuto sotto al tetto reale
+-- per lasciare margine alle email transazionali). Alla chiamata
+-- successiva (anche il giorno dopo) riprende da dove si era fermato.
+-- RLS abilitata senza policy — solo la service-role key la tocca,
+-- stesso pattern di scan_usage.
+-- ════════════════════════════════════════════════════════════════
+create table if not exists public.email_queue (
+  id uuid primary key default gen_random_uuid(),
+  to_email text not null,
+  subject text not null,
+  html text not null,
+  status text not null default 'pending' check (status in ('pending', 'sent', 'failed')),
+  attempts integer not null default 0,
+  last_error text,
+  created_at timestamptz not null default now(),
+  sent_at timestamptz
+);
+alter table public.email_queue enable row level security;
+create index if not exists email_queue_status_created_idx on public.email_queue (status, created_at);
