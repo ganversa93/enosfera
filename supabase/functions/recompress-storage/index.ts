@@ -59,7 +59,7 @@ const BUCKET = 'wine-labels';
 const SIZE_THRESHOLD = 1024 * 1024; // 1 MB — sopra questa soglia un file è quasi certo pre-compressione
 const MAX_DIM = 1600;
 const QUALITY = 82;
-const BATCH_SIZE = 8; // file per invocazione — tenuto basso per restare ampiamente dentro il timeout della function
+const BATCH_SIZE = 1; // file per invocazione — abbassato da 8 dopo un WORKER_RESOURCE_LIMIT reale in produzione: decodificare più foto pesanti in sequenza nella stessa invocazione esauriva la memoria del worker
 
 const corsHeaders = {
   'Access-Control-Allow-Origin': '*',
